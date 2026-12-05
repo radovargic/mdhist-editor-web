@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Markdown editor with history</title>
+<link rel="stylesheet" href="style.css?v=7.2">
+</head>
+<body>
+<header class="toolbar">
+  <div class="brand" title="Markdown editor with history, version 7">MD<span>hist</span> <small>v7</small></div>
+  <input id="docName" class="doc-name" type="text" spellcheck="false" aria-label="Document name">
+  <div class="group">
+    <button id="btnNew" type="button" title="New empty document">New</button>
+    <button id="btnOpen" type="button" title="Open .md or .mdhist (Ctrl/⌘+O)">Open…</button>
+    <button id="btnExportMd" type="button" title="Download the current text as .md">Save .md</button>
+    <button id="btnSaveHist" type="button" title="Download the text with its full history as .mdhist (Ctrl/⌘+S)">Save .mdhist</button>
+  </div>
+  <div class="group">
+    <span class="mode-label">Mode:</span>
+    <div class="seg" id="segRw" role="radiogroup" aria-label="Editor mode" title="View: read and copy only · R/W: editing (or double-click the text)">
+      <button type="button" role="radio" data-rw="view" aria-checked="false" title="View: no caret, text can be selected and copied">View</button>
+      <button type="button" role="radio" data-rw="rw" aria-checked="true" title="R/W: edit the text">R/W</button>
+    </div>
+  </div>
+  <div class="group">
+    <span class="mode-label">Display:</span>
+    <div class="seg" id="segDiff" role="radiogroup" aria-label="Display mode" title="Toggle display (Ctrl/⌘+Shift+M)">
+      <button type="button" role="radio" data-mode="final" aria-checked="true" title="Clean: current text without change marks">Clean</button>
+      <button type="button" role="radio" data-mode="suggestion" aria-checked="false" title="Base diff: additions coloured, deletions struck through, against the chosen base version">Base diff</button>
+    </div>
+    <span id="vsInfo" class="vs" hidden></span>
+    <span id="diffStats" class="diff-stats"></span>
+  </div>
+  <div class="group">
+    <button id="btnHist" type="button" class="toggle" aria-pressed="true" title="Show / hide the history bar (Ctrl/⌘+Shift+H)">History bar</button>
+  </div>
+  <input id="fileInput" type="file" accept=".md,.markdown,.mdhist,.txt,.json" hidden>
+</header>
+
+<main class="layout" id="layout">
+  <section class="editor-col pane-active">
+    <div id="banner" class="banner" hidden></div>
+    <div class="editor-wrap">
+      <div id="ed" class="ed" aria-label="Document text"></div>
+    </div>
+  </section>
+
+  <aside class="history">
+    <div class="history-head">
+      <h2>History <span id="histCount" class="hist-count"></span></h2>
+    </div>
+    <div class="cp-box">
+      <span class="cp-title">Base</span>
+      <span id="cpInfo" class="cp-info"></span>
+    </div>
+    <div class="hist-buttons">
+      <button id="btnSetCp" type="button" class="small" title="Use the selected version as base (Space or double-click)">Set as base</button>
+      <button id="btnRestore" type="button" class="small" title="Return the text to the selected version (history is kept)">Restore this version</button>
+      <button id="btnLabel" type="button" class="small" title="Name / comment the selected version (Enter)">★ Rename</button>
+    </div>
+    <ol id="histList" class="hist-list" tabindex="0" aria-label="History browser"></ol>
+    <div class="hist-help">Esc editor ⇄ history · ⌘⇧H hide · click/↑↓ show · Enter rename · Space/double-click base</div>
+  </aside>
+</main>
+
+<footer class="status">
+  <span id="stCaret" class="caret"></span>
+  <span id="stText"></span>
+  <span id="stHist"></span>
+  <span id="stSave"></span>
+</footer>
+
+<div id="dropHint" class="drop-hint" hidden>Drop a .md or .mdhist file</div>
+
+<script src="js/diff.js?v=7.2"></script>
+<script src="js/highlight.js?v=7.2"></script>
+<script src="js/history.js?v=7.2"></script>
+<script src="js/track.js?v=7.2"></script>
+<script src="js/editor.js?v=7.2"></script>
+<script src="js/app.js?v=7.2"></script>
+</body>
+</html>
