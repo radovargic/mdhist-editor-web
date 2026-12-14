@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MDhist</title>
-<link rel="stylesheet" href="style.css?v=8.0">
+<link rel="stylesheet" href="style.css?v=8.1">
 <script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access"]}</script>
 </head>
 <body>
@@ -14,7 +14,7 @@
   </label>
   <div class="group" id="fileGroup">
     <button id="btnNew" type="button" title="New empty document">New</button>
-    <button id="btnOpen" type="button" title="Open .md or .mdhist (Ctrl/⌘+O)">Open…</button>
+    <button id="btnOpen" type="button" title="Open .md / .qmd or its history .mdhist / .qmdhist (Ctrl/⌘+O)">Open…</button>
     <button id="btnExportMd" type="button" title="Download the current text as .md">Save .md</button>
     <button id="btnSaveHist" type="button" title="Download the text with its full history as .mdhist (Ctrl/⌘+S)">Save .mdhist</button>
     <button id="btnSaveAs" type="button" hidden title="Save the history to a new .mdhist file (Ctrl/⌘+Shift+S)">Save as…</button>
@@ -39,7 +39,7 @@
     <button id="btnHist" type="button" class="toggle" aria-pressed="true" title="Show / hide the history bar (Ctrl/⌘+Shift+H)">History bar</button>
     <button id="btnInstall" type="button" class="primary" hidden title="Install this editor as a desktop app">Install as app</button>
   </div>
-  <input id="fileInput" type="file" accept=".md,.markdown,.mdhist,.txt,.json" hidden>
+  <input id="fileInput" type="file" accept=".md,.markdown,.qmd,.mdhist,.qmdhist,.txt,.json" hidden>
 </header>
 
 <main class="layout" id="layout">
@@ -76,7 +76,7 @@
   <span id="stVer" class="ver"></span>
 </footer>
 
-<div id="dropHint" class="drop-hint" hidden>Drop a .md or .mdhist file</div>
+<div id="dropHint" class="drop-hint" hidden>Drop a .md, .qmd, .mdhist or .qmdhist file</div>
 
 <div id="dlg" class="dlg" hidden>
   <div class="dlg-box" role="alertdialog" aria-modal="true" aria-labelledby="dlgMsg">
@@ -89,11 +89,11 @@
   </div>
 </div>
 
-<script src="js/diff.js?v=8.0"></script>
-<script src="js/highlight.js?v=8.0"></script>
-<script src="js/history.js?v=8.0"></script>
-<script src="js/track.js?v=8.0"></script>
-<script src="js/editor.js?v=8.0"></script>
-<script src="js/app.js?v=8.0"></script>
+<script src="js/diff.js?v=8.1"></script>
+<script src="js/highlight.js?v=8.1"></script>
+<script src="js/history.js?v=8.1"></script>
+<script src="js/track.js?v=8.1"></script>
+<script src="js/editor.js?v=8.1"></script>
+<script src="js/app.js?v=8.1"></script>
 </body>
 </html>

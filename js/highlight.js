@@ -1,15 +1,20 @@
-/* Zvýrazňovanie markdownu: pre každý znak sa vypočítajú bitové príznaky,
-   z ktorých sa potom poskladá HTML. Rovnaký mechanizmus značí aj pridaný/zmazaný text. */
+/* Zvýrazňovanie markdownu (aj Quarto / Pandoc rozšírení): pre každý znak sa vypočítajú bitové príznaky,
+   z ktorých sa potom poskladá HTML. Rovnaký mechanizmus značí aj pridaný/zmazaný text.
+   Quarto: YAML hlavička, matematika $…$ / $$…$$, atribúty {#fig-x width=50%}, odkazy a citácie @fig-x,
+   bloky ::: {.callout-note}, bunky ```{python} s voľbami #| / %%|, shortcody {{< … >}}, komentáre <!-- -->. */
 (function (global) {
   'use strict';
 
   const F = {
     H: 1, B: 2, I: 4, C: 8, FENCE: 16, Q: 32, L: 64, K: 128, M: 256, S: 512, U: 1024,
     INS: 4096, DEL: 8192,
+    Y: 1 << 14, YK: 1 << 15, X: 1 << 16, A: 1 << 17, D: 1 << 18, R: 1 << 19, O: 1 << 20, SC: 1 << 21, CM: 1 << 22,
   };
   const NAMES = [
     [F.H, 'h'], [F.B, 'b'], [F.I, 'i'], [F.C, 'c'], [F.FENCE, 'f'], [F.Q, 'q'], [F.L, 'l'],
-    [F.K, 'k'], [F.M, 'm'], [F.S, 's'], [F.U, 'u'], [F.INS, 'ins'], [F.DEL, 'del'],
+    [F.K, 'k'], [F.M, 'm'], [F.S, 's'], [F.U, 'u'],
+    [F.Y, 'y'], [F.YK, 'yk'], [F.X, 'x'], [F.A, 'a'], [F.D, 'd'], [F.R, 'r'], [F.O, 'o'], [F.SC, 'sc'], [F.CM, 'cm'],
+    [F.INS, 'ins'], [F.DEL, 'del'],
   ];
 
   function fill(fl, a, b, f) { for (let i = a; i < b; i++) fl[i] |= f; }
@@ -29,6 +34,36 @@
       mask.fill(1, a, b);
     }
 
+    // <!-- komentár -->
+    const cmRe = /<!--[\s\S]*?-->/g;
+    while ((m = cmRe.exec(line))) {
+      const a = m.index, b = a + m[0].length;
+      if (!free(a, b)) continue;
+      fill(fl, base + a, base + b, F.CM);
+      mask.fill(1, a, b);
+    }
+
+    // shortcode {{< video … >}}
+    const scRe = /\{\{<[^\n]*?>\}\}/g;
+    while ((m = scRe.exec(line))) {
+      const a = m.index, b = a + m[0].length;
+      if (!free(a, b)) continue;
+      fill(fl, base + a, base + b, F.SC);
+      mask.fill(1, a, b);
+    }
+
+    // matematika $$…$$ a $…$ (ako Pandoc: za otváracím $ nie je medzera, pred zatváracím tiež nie, za ním nie číslica)
+    const mathRe = /\$\$[^\n]+?\$\$|(?<![\\$])\$(?=[^\s$])(?:\\.|[^$\\\n])*?(?<=[^\s\\])\$(?![\d$])/g;
+    while ((m = mathRe.exec(line))) {
+      const a = m.index, b = a + m[0].length;
+      if (!free(a, b) || m[0] === '$$') continue;
+      const t = m[0].startsWith('$$') ? 2 : 1;
+      fill(fl, base + a, base + b, F.X);
+      fill(fl, base + a, base + a + t, F.M);
+      fill(fl, base + b - t, base + b, F.M);
+      mask.fill(1, a, b);
+    }
+
     // [text](url) a ![alt](url)
     const linkRe = /!?\[([^\]\n]*)\]\(([^)\s]*)(\s+"[^"]*")?\)/g;
     while ((m = linkRe.exec(line))) {
@@ -42,12 +77,30 @@
       mask.fill(1, a, b);
     }
 
+    // atribúty {#fig-x width=50%}, {.unnumbered}, {fig-align="center"}
+    const attrRe = /\{(?=[#.]|[\w-]+=)[^{}\n]*\}/g;
+    while ((m = attrRe.exec(line))) {
+      const a = m.index, b = a + m[0].length;
+      if (!free(a, b)) continue;
+      fill(fl, base + a, base + b, F.A);
+      mask.fill(1, a, b);
+    }
+
     // <https://...> a holé URL
     const urlRe = /<https?:\/\/[^>\s]+>|https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"]/g;
     while ((m = urlRe.exec(line))) {
       const a = m.index, b = a + m[0].length;
       if (!free(a, b)) continue;
       fill(fl, base + a, base + b, F.U);
+      mask.fill(1, a, b);
+    }
+
+    // krížové odkazy a citácie: @fig-x, -@tbl-x, [@kluc; @kluc2] (nie e-mail)
+    const refRe = /(?<![\w@.])-?@[A-Za-z0-9_](?:[\w:.#$%&+?<>~\/-]*\w)?/g;
+    while ((m = refRe.exec(line))) {
+      const a = m.index, b = a + m[0].length;
+      if (!free(a, b)) continue;
+      fill(fl, base + a, base + b, F.R);
       mask.fill(1, a, b);
     }
 
@@ -83,23 +136,72 @@
   }
 
   function computeFlags(text) {
-    const fl = new Uint16Array(text.length);
-    let pos = 0, inFence = false, fenceCh = '', fenceLen = 0;
+    const fl = new Uint32Array(text.length);
     const lines = text.split('\n');
+    let pos = 0;
+    let inFence = false, fenceCh = '', fenceLen = 0, cell = false;
+    let inYaml = lines.length > 1 && /^---\s*$/.test(lines[0]);   // YAML hlavička na začiatku dokumentu
+    let yamlStart = inYaml, inMath = false, inComment = false;
     for (const line of lines) {
       const s = pos, e = pos + line.length;
+      let m;
+      if (inYaml) {
+        fill(fl, s, e, F.Y);
+        if (yamlStart) { fill(fl, s, e, F.M); yamlStart = false; }
+        else if (/^(---|\.\.\.)\s*$/.test(line)) { fill(fl, s, e, F.M); inYaml = false; }
+        else if ((m = line.match(/^(\s*(?:-\s+)?)([\w.-]+)(\s*:)(?=\s|$)/))) {
+          fill(fl, s + m[1].length, s + m[1].length + m[2].length, F.YK);
+          fill(fl, s + m[1].length + m[2].length, s + m[0].length, F.M);
+        }
+        pos = e + 1;
+        continue;
+      }
+      if (inComment) {
+        fill(fl, s, e, F.CM);
+        if (line.includes('-->')) inComment = false;
+        pos = e + 1;
+        continue;
+      }
       const fm = line.match(/^ {0,3}(`{3,}|~{3,})/);
       if (inFence) {
         fill(fl, s, e, F.FENCE);
         if (fm && fm[1][0] === fenceCh && fm[1].length >= fenceLen && /^\s*$/.test(line.slice(fm[0].length))) {
           inFence = false;
           fill(fl, s, e, F.M);
+        } else if (cell && (m = line.match(/^\s*(#\||%%\||\/\/\|)/))) {
+          fill(fl, s, e, F.O);   // voľby bunky #| echo: false
         }
+      } else if (inMath) {
+        if ((m = line.match(/^(\s*)\$\$/))) {
+          inMath = false;
+          fill(fl, s + m[1].length, s + m[0].length, F.M);
+          if (m[0].length < line.length) inline(line.slice(m[0].length), s + m[0].length, fl);   // napr. {#eq-x}
+        } else fill(fl, s, e, F.X);
       } else if (fm) {
         inFence = true; fenceCh = fm[1][0]; fenceLen = fm[1].length;
         fill(fl, s, e, F.FENCE | F.M);
+        const info = line.slice(fm[0].length);
+        const br = info.match(/^\s*(\{[^}\n]*\})/);
+        cell = !!br;   // ```{python} = spustiteľná bunka
+        if (br) { const a = s + fm[0].length + br[0].length - br[1].length; fill(fl, a, a + br[1].length, F.A); }
+      } else if ((m = line.match(/^(\s*(?:[-*+]\s+|\d{1,9}[.)]\s+)?)\$\$(?!.*\$\$)/))) {
+        // začiatok blokovej rovnice $$ (aj v položke zoznamu)
+        inMath = true;
+        if (m[1].trim()) inline(m[1], s, fl);
+        fill(fl, s + m[1].length, s + m[0].length, F.M);
+        fill(fl, s + m[0].length, e, F.X);
+      } else if ((m = line.match(/^ {0,3}(:{3,})/))) {
+        // Quarto blok ::: {.callout-note title="…"} / koniec :::
+        fill(fl, s, e, F.D);
+        fill(fl, s, s + m[0].length, F.M);
+        const rest = line.slice(m[0].length);
+        const at = rest.match(/^(\s*)(\{[^}\n]*\}|[\w-]+)/);
+        if (at) fill(fl, s + m[0].length + at[1].length, s + m[0].length + at[0].length, F.A);
+      } else if (/^\s*<!--/.test(line) && !/-->/.test(line)) {
+        inComment = true;
+        fill(fl, s, e, F.CM);
       } else {
-        let off = 0, m;
+        let off = 0;
         if ((m = line.match(/^ {0,3}(#{1,6})(?=\s|$)/))) {
           fill(fl, s, e, F.H);
           fill(fl, s, s + m[0].length, F.M);

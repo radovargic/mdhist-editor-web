@@ -50,6 +50,30 @@
 		</dict>
 		<dict>
 			<key>CFBundleTypeName</key>
+			<string>Quarto document</string>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>org.quarto.qmarkdown</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>MDhist editing history (Quarto)</string>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>LSHandlerRank</key>
+			<string>Owner</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>io.github.radovargic.qmdhist</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
 			<string>MDhist editing history</string>
 			<key>CFBundleTypeRole</key>
 			<string>Editor</string>
@@ -81,6 +105,23 @@
 				</array>
 			</dict>
 		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>org.quarto.qmarkdown</string>
+			<key>UTTypeDescription</key>
+			<string>Quarto document</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.plain-text</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>qmd</string>
+				</array>
+			</dict>
+		</dict>
 	</array>
 	<key>UTExportedTypeDeclarations</key>
 	<array>
@@ -98,6 +139,23 @@
 				<key>public.filename-extension</key>
 				<array>
 					<string>mdhist</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>io.github.radovargic.qmdhist</string>
+			<key>UTTypeDescription</key>
+			<string>MDhist editing history (Quarto)</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.json</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>qmdhist</string>
 				</array>
 			</dict>
 		</dict>

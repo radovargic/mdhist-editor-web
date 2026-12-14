@@ -15,6 +15,11 @@
   --md-link: #2f6f4f;
   --md-quote: #6b5a8e;
   --md-list: #b0561b;
+  --q-yaml: #4f6272;
+  --q-math: #8b3fa8;
+  --q-attr: #96752f;
+  --q-ref: #0f7a8a;
+  --q-sc: #a0306e;
   --ins-fg: #145c2a;
   --ins-bg: #cfeed6;
   --del-fg: #a32020;
@@ -39,6 +44,11 @@
     --md-link: #7fcca1;
     --md-quote: #b9a6dd;
     --md-list: #e89a62;
+    --q-yaml: #a9b8c6;
+    --q-math: #d6a3ee;
+    --q-attr: #d4b26a;
+    --q-ref: #6fd0dc;
+    --q-sc: #e88ab8;
     --ins-fg: #9fe3b0;
     --ins-bg: #1f4a2b;
     --del-fg: #ff9d95;
@@ -152,6 +162,16 @@ button.small { padding: 3px 8px; font-size: 12.5px; }
 .ed .l { color: var(--md-list); font-weight: 700; }
 .ed .k { color: var(--md-link); text-decoration: underline; text-underline-offset: 2px; }
 .ed .u { color: var(--md-link); }
+/* Quarto / Pandoc */
+.ed .y { color: var(--q-yaml); }
+.ed .yk { color: var(--md-head); font-weight: 700; }
+.ed .x { color: var(--q-math); }
+.ed .a { color: var(--q-attr); }
+.ed .r { color: var(--q-ref); font-weight: 600; }
+.ed .d { color: var(--md-quote); font-weight: 700; }
+.ed .o { color: var(--muted); font-style: italic; }
+.ed .sc { color: var(--q-sc); }
+.ed .cm { color: var(--muted); font-style: italic; }
 .ed .ins { color: var(--ins-fg); background: var(--ins-bg); }
 .ed .del {
   color: var(--del-fg); background: var(--del-bg);

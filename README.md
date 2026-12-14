@@ -7,6 +7,7 @@ A Markdown editor that records the complete editing history.
 - *Base diff* view shows changes against a chosen base revision while you type (additions coloured, deletions struck through).
 - Versions can be named; history is navigable with the keyboard (↑↓, Enter = rename, Space = set as base).
 - The current text is a plain `.md` file; the text with its full history is a `.mdhist` file (JSON) next to it.
+- Quarto documents work the same way: `name.qmd` + `name.qmdhist` (same JSON format). The highlighting understands the Quarto/Pandoc additions: YAML header, math `$…$` / `$$…$$`, attributes `{#fig-x width=50%}`, cross-references and citations `@fig-x`, `::: {.callout-note}` blocks, executable cells ` ```{python} ` with `#|` options, shortcodes `{{< … >}}` and `<!-- comments -->`.
 
 ## Web version
 
@@ -20,8 +21,8 @@ Work in progress is autosaved in the browser's local storage.
 
 The same editor in a native window (Swift + WKWebView), working with files directly on disk:
 
-- Double-click a `.md` / `.mdhist` file in Finder (or *Open With → MDhist*), drop it on the window or on the Dock icon.
-- A document is the pair `name.md` + `name.mdhist` in the same folder.
+- Double-click a `.md` / `.qmd` / `.mdhist` / `.qmdhist` file in Finder (or *Open With → MDhist*), drop it on the window or on the Dock icon.
+- A document is the pair `name.md` + `name.mdhist` (or `name.qmd` + `name.qmdhist`) in the same folder.
   **⌘S saves both**; *Save As…* (⇧⌘S) saves a new pair.
 - When a `.md` is opened, its `.mdhist` is loaded and checked:
   - `.md` changed by another program after the last save → the change is added to the history as a new revision;
@@ -36,4 +37,4 @@ Build and install to `~/Applications/MDhist.app` (needs the Xcode command line t
 macos/build.sh
 ```
 
-To make MDhist the default app for Markdown: Finder → select a `.md` file → ⌘I → *Open with: MDhist* → *Change All…*.
+To make MDhist the default app for Markdown (or Quarto): Finder → select a `.md` (or `.qmd`) file → ⌘I → *Open with: MDhist* → *Change All…*.

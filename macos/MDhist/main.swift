@@ -1,7 +1,7 @@
 // MDhist – natívna macOS aplikácia.
 // Okno s WKWebView, ktoré zobrazuje ten istý webový editor (index.html, js/, style.css),
 // a most (window.webkit.messageHandlers.mdhist) na prácu so súbormi na disku:
-// otvorenie z Findera / „Open With“, drag & drop, ⌘S zapíše .md aj .mdhist.
+// otvorenie z Findera / „Open With“, drag & drop, ⌘S zapíše .md aj .mdhist (Quarto: .qmd aj .qmdhist).
 
 import Cocoa
 import UniformTypeIdentifiers
@@ -45,7 +45,7 @@ final class SchemeHandler: NSObject, WKURLSchemeHandler {
 
 // MARK: - WKWebView: skratky aplikácie a pretiahnutie súborov
 
-let docExtensions: Set<String> = ["md", "markdown", "mdhist", "txt"]
+let docExtensions: Set<String> = ["md", "markdown", "qmd", "mdhist", "qmdhist", "txt"]
 
 final class EditorWebView: WKWebView {
     var onDropPaths: (([String]) -> Void)?
@@ -220,7 +220,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         case "pickOpen":
             let panel = NSOpenPanel()
-            panel.message = "Open a Markdown file (.md) or its history (.mdhist)"
+            panel.message = "Open a Markdown / Quarto file (.md, .qmd) or its history (.mdhist, .qmdhist)"
             panel.allowedContentTypes = AppDelegate.openTypes
             panel.allowsMultipleSelection = false
             if let dir = a["dir"] as? String { panel.directoryURL = URL(fileURLWithPath: dir, isDirectory: true) }
@@ -230,8 +230,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         case "pickSave":
             let panel = NSSavePanel()
-            panel.message = "Save the text (.md); its history is saved next to it as .mdhist"
-            panel.allowedContentTypes = [AppDelegate.mdType]
+            let qmd = (a["ext"] as? String) == "qmd"
+            panel.message = qmd ? "Save the Quarto text (.qmd); its history is saved next to it as .qmdhist"
+                                : "Save the text (.md or .qmd); its history is saved next to it as .mdhist / .qmdhist"
+            panel.allowedContentTypes = qmd ? [AppDelegate.qmdType, AppDelegate.mdType] : [AppDelegate.mdType, AppDelegate.qmdType]
             panel.nameFieldStringValue = (a["name"] as? String) ?? "Untitled.md"
             if let dir = a["dir"] as? String { panel.directoryURL = URL(fileURLWithPath: dir, isDirectory: true) }
             panel.beginSheetModal(for: window) { r in
@@ -259,9 +261,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     static let mdType = UTType(filenameExtension: "md") ?? .plainText
+    static let qmdType = UTType(filenameExtension: "qmd") ?? UTType(exportedAs: "org.quarto.qmarkdown")
     static let openTypes: [UTType] = {
-        var t: [UTType] = [mdType]
-        for e in ["markdown", "mdhist", "txt"] { if let u = UTType(filenameExtension: e) { t.append(u) } }
+        var t: [UTType] = [mdType, qmdType]
+        for e in ["markdown", "mdhist", "qmdhist", "txt"] { if let u = UTType(filenameExtension: e) { t.append(u) } }
         return t
     }()
 
@@ -292,7 +295,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             guard (st?["dirty"] as? Bool) == true else { self.closing = false; done(true); return }
             let alert = NSAlert()
             alert.messageText = "Do you want to save the changes made to “\((st?["name"] as? String) ?? "Untitled")”?"
-            alert.informativeText = "The text (.md) and its history (.mdhist) will be saved. Your changes will be lost if you don’t save them."
+            let ext = (st?["ext"] as? String) ?? "md"
+            alert.informativeText = "The text (.\(ext)) and its history (.\(ext)hist) will be saved. Your changes will be lost if you don’t save them."
             alert.addButton(withTitle: "Save")
             alert.addButton(withTitle: "Cancel")
             alert.addButton(withTitle: "Don’t Save")

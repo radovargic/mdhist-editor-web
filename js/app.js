@@ -4,12 +4,12 @@
    - natívna macOS aplikácia (macos/, WKWebView): súbory priamo na disku cez window.webkit.messageHandlers.mdhist;
    - Claude artefakt / jeho desktop aplikácia: sťahovanie cez "downloads", disk cez schopnosť "desktop".
    V oboch desktopových variantoch je dokument dvojica súborov <meno>.md + <meno>.mdhist
-   a ⌘S zapíše oba. */
+   (Quarto: <meno>.qmd + <meno>.qmdhist) a ⌘S zapíše oba. */
 (function () {
   'use strict';
 
   const H = window.MdHistory, T = window.MdTrack, D = window.MdDiff;
-  const APP_VERSION = '8.0';
+  const APP_VERSION = '8.1';
   document.title = 'MDhist v' + APP_VERSION;   // titulok okna / karty s verziou
   document.getElementById('stVer').textContent = 'MDhist v' + APP_VERSION;
   const STORE_KEY = 'mdhist-editor-v7:doc';
@@ -60,10 +60,15 @@
   let diskEol = '\n';     // konce riadkov pôvodného .md (CRLF sa zachová)
   let histBroken = false; // .mdhist sa nedal načítať – pred prepísaním sa zazálohuje ako .mdhist.bak
   let lastDiskSave = 0;
-  const histExt = () => (inArtifact && !disk ? '.mdhist.json' : '.mdhist');
-  const stripExt = (p) => p.replace(/(\.mdhist)?\.(mdhist|md|markdown|txt|json)$/i, '');
-  const mdPathFor = (p) => (/\.(md|markdown|txt)$/i.test(p) ? p : stripExt(p) + '.md');
-  const histPathFor = (md) => stripExt(md) + '.mdhist';
+  let docExt = 'md';      // 'md' alebo 'qmd' (Quarto); určuje aj príponu histórie .mdhist / .qmdhist
+  const TEXT_EXT = /\.(md|markdown|qmd|txt)$/i;
+  const HIST_FILE = /\.q?mdhist(\.json)?$/i;
+  const histExtFor = (ext) => (ext === 'qmd' ? '.qmdhist' : '.mdhist');
+  const histExt = () => histExtFor(docExt) + (inArtifact && !disk ? '.json' : '');
+  const stripExt = (p) => p.replace(/\.q?mdhist\.json$/i, '').replace(/\.(q?mdhist|md|markdown|qmd|txt|json)$/i, '');
+  const extOf = (p) => (/\.(qmd|qmdhist(\.json)?)$/i.test(p) ? 'qmd' : 'md');
+  const mdPathFor = (p) => (TEXT_EXT.test(p) ? p : stripExt(p) + '.' + extOf(p));
+  const histPathFor = (md) => stripExt(md) + histExtFor(extOf(md));
   const DL_ERR = {
     declined: 'Download cancelled.',
     rate_limited: 'Another download is waiting for confirmation – try again in a moment.',
@@ -165,10 +170,10 @@
     clearTimeout(saveTimer);
     if (discarded) return;
     try {
-      localStorage.setItem(STORE_KEY, JSON.stringify({ doc, cpRev, diffOn, rw, dirtySinceExport, mdPath, diskMtime, diskEol, histBroken }));
+      localStorage.setItem(STORE_KEY, JSON.stringify({ doc, cpRev, diffOn, rw, dirtySinceExport, mdPath, docExt, diskMtime, diskEol, histBroken }));
       lastSaved = Date.now(); lastSaveError = null;
     } catch (e) {
-      lastSaveError = 'Local save failed (history too large?) – save the .mdhist file.';
+      lastSaveError = 'Local save failed (history too large?) – save the ' + histExtFor(docExt) + ' file.';
     }
     updateStatus();
   }
@@ -186,6 +191,7 @@
       rw = st.rw !== false;
       dirtySinceExport = !!st.dirtySinceExport;
       mdPath = typeof st.mdPath === 'string' ? st.mdPath : (typeof st.histPath === 'string' ? mdPathFor(st.histPath) : null);
+      docExt = st.docExt === 'qmd' ? 'qmd' : (mdPath ? extOf(mdPath) : 'md');
       diskMtime = st.diskMtime || 0;
       diskEol = st.diskEol === '\r\n' ? '\r\n' : '\n';
       histBroken = !!st.histBroken;
@@ -491,11 +497,12 @@
   }
 
   // ---------- súbory ----------
-  // file = { mdPath, mtime, eol, histBroken } pri dokumente spojenom so súbormi na disku
+  // file = { mdPath, mtime, eol, histBroken } pri dokumente spojenom so súbormi na disku, { ext } bez cesty
   function loadDoc(d, file) {
     doc = d;
     viewRev = null; cpRev = 0; diffOn = false; rw = true; dirtySinceExport = false; listLimit = LIST_PAGE;
-    mdPath = file ? file.mdPath : null;
+    mdPath = file && file.mdPath ? file.mdPath : null;
+    docExt = file && file.ext ? file.ext : mdPath ? extOf(mdPath) : 'md';
     diskMtime = file ? file.mtime || 0 : 0;
     diskEol = file && file.eol === '\r\n' ? '\r\n' : '\n';
     histBroken = !!(file && file.histBroken);
@@ -520,7 +527,7 @@
     if (!doc.revisions.length && !doc.current && !mdPath) return true;
     if (disk) {
       const r = await ask('Do you want to save the changes made to “' + docTitle() + '”?\n' +
-        'The text (.md) and its history (.mdhist) will be saved.', { yes: 'Save', no: 'Cancel', alt: 'Don’t Save' });
+        'The text (.' + docExt + ') and its history (' + histExtFor(docExt) + ') will be saved.', { yes: 'Save', no: 'Cancel', alt: 'Don’t Save' });
       if (r === true) return saveDoc(false);
       return r === 'alt';
     }
@@ -529,11 +536,11 @@
 
   // otvorenie súboru bez cesty (web: výber súboru, pretiahnutie)
   async function openText(name, text) {
-    const base = name.replace(/(\.mdhist)?\.(mdhist|md|markdown|txt|json)$/i, '');
+    const base = stripExt(name), ext = extOf(name);
     let parsed = null;
-    if (/\.(mdhist|json)$/i.test(name) || /^\s*\{/.test(text)) {
+    if (HIST_FILE.test(name) || /\.json$/i.test(name) || /^\s*\{/.test(text)) {
       try { parsed = H.parse(text); } catch (e) {
-        if (/\.mdhist(\.json)?$/i.test(name)) { notify('Could not open the file: ' + e.message); return false; }
+        if (HIST_FILE.test(name)) { notify('Could not open the file: ' + e.message); return false; }
       }
     }
     if (!(await confirmReplace())) return false;
@@ -541,11 +548,11 @@
       const err = H.verify(parsed);
       if (err) notify('Warning: ' + err + '\nThe saved current text will be shown; part of the history may be unreliable.');
       parsed.name = base;   // názov dokumentu = názov otvoreného súboru
-      loadDoc(parsed);
+      loadDoc(parsed, { ext });
       toastStatus('History loaded: ' + nf(doc.revisions.length) + ' ' + plRev(doc.revisions.length) + '.');
       return 'hist';
     } else {
-      loadDoc(H.create(text.replace(/\r\n?/g, '\n'), base));
+      loadDoc(H.create(text.replace(/\r\n?/g, '\n'), base), { ext });
       toastStatus('Text loaded; history starts from this state.');
       return 'text';
     }
@@ -571,7 +578,7 @@
     return {
       kind: 'mac',
       pickOpen: (dir) => nat('pickOpen', { dir }),
-      pickSave: (name, dir) => nat('pickSave', { name, dir }),
+      pickSave: (name, dir) => nat('pickSave', { name, dir, ext: extOf(name) }),
       read: (p) => nat('read', { path: p }),             // -> {text, mtime}
       stat: (p) => nat('stat', { path: p }),             // -> {mtime} | null
       write: (p, text) => nat('write', { path: p, text }), // -> {mtime}
@@ -598,9 +605,9 @@
     const mtimeOf = async (p) => (await desktop.fs.stat(p)).mtimeMs;
     return {
       kind: 'claude',
-      pickOpen: (dir) => osa('POSIX path of (choose file with prompt "Open .md or .mdhist"' + inDir(dir) + ')'),
+      pickOpen: (dir) => osa('POSIX path of (choose file with prompt "Open .md, .qmd, .mdhist or .qmdhist"' + inDir(dir) + ')'),
       pickSave: (name, dir) => osa('POSIX path of (choose file name with prompt ' +
-        asStr('Save the text (.md); its history is saved next to it as .mdhist') + ' default name ' + asStr(name) + inDir(dir) + ')'),
+        asStr('Save the text (.md or .qmd); its history is saved next to it (.mdhist / .qmdhist)') + ' default name ' + asStr(name) + inDir(dir) + ')'),
       read: async (p) => ({ text: await desktop.fs.readFile(p, 'utf8'), mtime: await mtimeOf(p) }),
       stat: async (p) => { try { return { mtime: await mtimeOf(p) }; } catch (e) { if (isMissing(e)) return null; throw e; } },
       write: async (p, text) => { await desktop.fs.writeFile(p, text, 'utf8'); return { mtime: await mtimeOf(p) }; },
@@ -762,9 +769,9 @@
       flush();
       let md = mdPath;
       if (!md || asNew) {
-        const picked = await disk.pickSave(safeName() + '.md', lastDir());
+        const picked = await disk.pickSave(safeName() + '.' + docExt, lastDir());
         if (!picked) return false;
-        md = /\.(md|markdown|txt)$/i.test(picked) ? picked : picked + '.md';
+        md = TEXT_EXT.test(picked) ? picked : picked + '.' + docExt;
         const hp = histPathFor(md);
         if (md !== mdPath && await disk.stat(hp) &&
             !(await ask(baseOf(hp) + ' already exists in that folder and will be replaced by the history of this document. Continue?'))) return false;
@@ -789,6 +796,7 @@
       const r = await disk.write(md, out);
       await writeHist(md);
       mdPath = md;
+      docExt = extOf(md);
       diskMtime = r && r.mtime ? r.mtime : 0;
       doc.name = baseOf(stripExt(md));
       docName.value = doc.name;
@@ -829,11 +837,14 @@
     const d = !!disk;
     $('fileGroup').hidden = d && menuMode;
     $('btnSaveAs').hidden = !d;
+    const hx = histExtFor(docExt);
     $('btnExportMd').hidden = d;   // v desktop verzii ⌘S ukladá .md aj .mdhist naraz
-    $('btnSaveHist').textContent = d ? 'Save' : 'Save .mdhist';
+    $('btnExportMd').textContent = 'Save .' + docExt;
+    $('btnExportMd').title = 'Download the current text as .' + docExt;
+    $('btnSaveHist').textContent = d ? 'Save' : 'Save ' + hx;
     $('btnSaveHist').title = d
-      ? 'Save ' + (mdPath ? baseOf(mdPath) + ' + ' + baseOf(histPathFor(mdPath)) : 'the text (.md) and its history (.mdhist)') + ' (⌘S)'
-      : 'Download the text with its full history as .mdhist (Ctrl/⌘+S)';
+      ? 'Save ' + (mdPath ? baseOf(mdPath) + ' + ' + baseOf(histPathFor(mdPath)) : 'the text (.' + docExt + ') and its history (' + hx + ')') + ' (⌘S)'
+      : 'Download the text with its full history as ' + hx + ' (Ctrl/⌘+S)';
     docName.readOnly = d && !!mdPath;
     docName.title = d && mdPath ? mdPath : '';
     pushNativeState();
@@ -842,7 +853,7 @@
   // web / Claude artefakt bez disku: sťahovanie
   function exportMd() {
     flush();
-    download(safeName() + '.md', doc.current, 'text/markdown;charset=utf-8');
+    download(safeName() + '.' + docExt, doc.current, 'text/markdown;charset=utf-8');
   }
 
   async function saveHist(asNew) {
@@ -885,7 +896,7 @@
     $('stSave').textContent = toastMsg || lastSaveError || (disk
       ? (dirtySinceExport ? 'unsaved changes' : lastDiskSave ? 'saved ' + fmtTimeSec(lastDiskSave) : mdPath ? 'saved' : 'not saved yet')
       : (lastSaved ? 'autosaved in browser ' + fmtTimeSec(lastSaved) : '') +
-        (dirtySinceExport ? ' · .mdhist not downloaded yet' : ''));
+        (dirtySinceExport ? ' · ' + histExtFor(docExt) + ' not downloaded yet' : ''));
     if (disk) pushNativeState();
   }
 
@@ -1086,7 +1097,7 @@
     prepareClose() {
       flush();
       saveLocal();
-      return { dirty: !!dirtySinceExport, name: docTitle() };
+      return { dirty: !!dirtySinceExport, name: docTitle(), ext: docExt };
     },
     // „Don't Save“: lokálna kópia s neuloženými zmenami sa zahodí
     discard() {
@@ -1131,6 +1142,7 @@
   editor.setReadOnly(!isRw());
   refreshHistoryUi();
   updateModeUi();
+  updateFileUi();
   editor.focus(doc.current.length);
   updateCaret({ start: doc.current.length, end: doc.current.length, focus: doc.current.length });
   if (nativeMac) startNative();
