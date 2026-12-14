@@ -531,6 +531,8 @@
       },
       selection: getSel,
       knownSel,
+      undo: doUndo,
+      redo: doRedo,
       stats: () => T.stats(segs),
     };
   }

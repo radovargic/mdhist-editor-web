@@ -1,14 +1,39 @@
 # MDhist – Markdown editor with history
 
-A static, browser-only Markdown editor that records the complete editing history.
+A Markdown editor that records the complete editing history.
 
 - Markdown syntax highlighting, line numbers, caret position.
 - Every revision is stored; any earlier version can be viewed, copied or restored.
 - *Base diff* view shows changes against a chosen base revision while you type (additions coloured, deletions struck through).
 - Versions can be named; history is navigable with the keyboard (↑↓, Enter = rename, Space = set as base).
-- Saves the current text as `.md` and the text with its full history as `.mdhist` (JSON).
-- Work in progress is autosaved in the browser's local storage.
+- The current text is a plain `.md` file; the text with its full history is a `.mdhist` file (JSON) next to it.
+
+## Web version
 
 Live: https://radovargic.github.io/mdhist-editor-web/
 
 No build step, no dependencies – just open `index.html`.
+Files are opened with *Open…* or by dropping them on the window and saved by downloading (*Save .md*, *Save .mdhist*).
+Work in progress is autosaved in the browser's local storage.
+
+## macOS app (`macos/`)
+
+The same editor in a native window (Swift + WKWebView), working with files directly on disk:
+
+- Double-click a `.md` / `.mdhist` file in Finder (or *Open With → MDhist*), drop it on the window or on the Dock icon.
+- A document is the pair `name.md` + `name.mdhist` in the same folder.
+  **⌘S saves both**; *Save As…* (⇧⌘S) saves a new pair.
+- When a `.md` is opened, its `.mdhist` is loaded and checked:
+  - `.md` changed by another program after the last save → the change is added to the history as a new revision;
+  - `.md` older than the history (e.g. an old export) → the newer text from the history is shown and Save updates the `.md`;
+  - unreadable `.mdhist` → a new history starts; the old file is kept as `.mdhist.bak` on save.
+- Changes of the `.md` made by other programs while MDhist is open are detected when the window is activated again.
+- Closing or quitting with unsaved changes asks Save / Don't Save / Cancel. CRLF line endings are kept.
+
+Build and install to `~/Applications/MDhist.app` (needs the Xcode command line tools):
+
+```bash
+macos/build.sh
+```
+
+To make MDhist the default app for Markdown: Finder → select a `.md` file → ⌘I → *Open with: MDhist* → *Change All…*.

@@ -1,9 +1,15 @@
-/* Markdown editor s históriou, verzia 7 – hlavná logika UI. */
+/* MDhist – Markdown editor s históriou, hlavná logika UI.
+   Beží v troch prostrediach:
+   - webová stránka (GitHub Pages): súbory sa otvárajú výberom / pretiahnutím a ukladajú stiahnutím;
+   - natívna macOS aplikácia (macos/, WKWebView): súbory priamo na disku cez window.webkit.messageHandlers.mdhist;
+   - Claude artefakt / jeho desktop aplikácia: sťahovanie cez "downloads", disk cez schopnosť "desktop".
+   V oboch desktopových variantoch je dokument dvojica súborov <meno>.md + <meno>.mdhist
+   a ⌘S zapíše oba. */
 (function () {
   'use strict';
 
   const H = window.MdHistory, T = window.MdTrack, D = window.MdDiff;
-  const APP_VERSION = '7.9';
+  const APP_VERSION = '8.0';
   document.title = 'MDhist v' + APP_VERSION;   // titulok okna / karty s verziou
   document.getElementById('stVer').textContent = 'MDhist v' + APP_VERSION;
   const STORE_KEY = 'mdhist-editor-v7:doc';
@@ -42,11 +48,22 @@
   if (inArtifact) {
     try { window.claude.use('downloads').then((x) => { dlApi = x; }).catch(() => {}); } catch (e) { /* nedostupné */ }
   }
-  // V nainštalovanej aplikácii na macOS (povolenie full-access) sa ukladá priamo na disk – fsApi je potom desktop API.
-  let fsApi = null;
+  // Natívna macOS aplikácia (macos/MDhist): most do Swiftu, každé volanie vracia Promise.
+  const nativeMac = !!(window.MDHIST_NATIVE && window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.mdhist);
+  const nat = (cmd, args) => window.webkit.messageHandlers.mdhist.postMessage(Object.assign({ cmd }, args || {}));
+
+  // disk = prístup k súborom na disku (natívna aplikácia alebo Claude desktop s full-access), null = sťahovanie
+  let disk = null;
   let menuMode = false;   // New/Open/Save sú v menu aplikácie (macOS), nie v paneli
-  let histPath = null, mdPath = null;   // súbor .mdhist / .md, s ktorým je dokument spojený
-  const histExt = () => (inArtifact && !fsApi ? '.mdhist.json' : '.mdhist');
+  let mdPath = null;      // dokument = <meno>.md a vedľa neho <meno>.mdhist
+  let diskMtime = 0;      // čas zmeny .md na disku, keď sme ho naposledy čítali / zapisovali
+  let diskEol = '\n';     // konce riadkov pôvodného .md (CRLF sa zachová)
+  let histBroken = false; // .mdhist sa nedal načítať – pred prepísaním sa zazálohuje ako .mdhist.bak
+  let lastDiskSave = 0;
+  const histExt = () => (inArtifact && !disk ? '.mdhist.json' : '.mdhist');
+  const stripExt = (p) => p.replace(/(\.mdhist)?\.(mdhist|md|markdown|txt|json)$/i, '');
+  const mdPathFor = (p) => (/\.(md|markdown|txt)$/i.test(p) ? p : stripExt(p) + '.md');
+  const histPathFor = (md) => stripExt(md) + '.mdhist';
   const DL_ERR = {
     declined: 'Download cancelled.',
     rate_limited: 'Another download is waiting for confirmation – try again in a moment.',
@@ -75,7 +92,7 @@
   }
 
   // vlastný dialóg namiesto confirm/alert (v artefakte sú zablokované)
-  const dlg = $('dlg'), dlgMsg = $('dlgMsg'), dlgYes = $('dlgYes'), dlgNo = $('dlgNo');
+  const dlg = $('dlg'), dlgMsg = $('dlgMsg'), dlgYes = $('dlgYes'), dlgNo = $('dlgNo'), dlgAlt = $('dlgAlt');
   let dlgResolve = null;
   function closeDlg(val) {
     if (!dlgResolve) return;
@@ -83,11 +100,15 @@
     dlg.hidden = true;
     r(val);
   }
-  function ask(msg, okOnly) {
+  // ask(text) -> true/false; ask(text, true) = len OK;
+  // ask(text, {yes, no, alt}) -> true / false / 'alt' (tretie tlačidlo, napr. Don't Save)
+  function ask(msg, opt) {
     if (dlgResolve) closeDlg(false);
+    const o = opt === true ? { yes: 'OK', no: null } : Object.assign({ yes: 'Continue', no: 'Cancel', alt: null }, opt || {});
     dlgMsg.textContent = msg;
-    dlgNo.hidden = !!okOnly;
-    dlgYes.textContent = okOnly ? 'OK' : 'Continue';
+    dlgYes.textContent = o.yes;
+    dlgNo.hidden = !o.no; dlgNo.textContent = o.no || '';
+    dlgAlt.hidden = !o.alt; dlgAlt.textContent = o.alt || '';
     dlg.hidden = false;
     dlgYes.focus();
     return new Promise((res) => { dlgResolve = res; });
@@ -95,6 +116,7 @@
   const notify = (msg) => ask(msg, true);
   dlgYes.onclick = () => closeDlg(true);
   dlgNo.onclick = () => closeDlg(false);
+  dlgAlt.onclick = () => closeDlg('alt');
   dlg.addEventListener('keydown', (e) => {
     e.stopPropagation();
     if (e.key === 'Escape') { e.preventDefault(); closeDlg(false); }
@@ -138,10 +160,12 @@
 
   // ---------- lokálne ukladanie ----------
   function scheduleSave() { clearTimeout(saveTimer); saveTimer = setTimeout(saveLocal, 400); }
+  let discarded = false;   // „Don't Save“ pri zatvorení natívnej aplikácie: lokálna kópia sa zahodí
   function saveLocal() {
     clearTimeout(saveTimer);
+    if (discarded) return;
     try {
-      localStorage.setItem(STORE_KEY, JSON.stringify({ doc, cpRev, diffOn, rw, dirtySinceExport, histPath, mdPath }));
+      localStorage.setItem(STORE_KEY, JSON.stringify({ doc, cpRev, diffOn, rw, dirtySinceExport, mdPath, diskMtime, diskEol, histBroken }));
       lastSaved = Date.now(); lastSaveError = null;
     } catch (e) {
       lastSaveError = 'Local save failed (history too large?) – save the .mdhist file.';
@@ -161,8 +185,10 @@
       diffOn = !!st.diffOn;
       rw = st.rw !== false;
       dirtySinceExport = !!st.dirtySinceExport;
-      histPath = typeof st.histPath === 'string' ? st.histPath : null;
-      mdPath = typeof st.mdPath === 'string' ? st.mdPath : null;
+      mdPath = typeof st.mdPath === 'string' ? st.mdPath : (typeof st.histPath === 'string' ? mdPathFor(st.histPath) : null);
+      diskMtime = st.diskMtime || 0;
+      diskEol = st.diskEol === '\r\n' ? '\r\n' : '\n';
+      histBroken = !!st.histBroken;
       return true;
     } catch (e) {
       console.warn('Nepodarilo sa načítať lokálny dokument', e);
@@ -465,10 +491,15 @@
   }
 
   // ---------- súbory ----------
-  function loadDoc(d) {
+  // file = { mdPath, mtime, eol, histBroken } pri dokumente spojenom so súbormi na disku
+  function loadDoc(d, file) {
     doc = d;
     viewRev = null; cpRev = 0; diffOn = false; rw = true; dirtySinceExport = false; listLimit = LIST_PAGE;
-    histPath = null; mdPath = null;
+    mdPath = file ? file.mdPath : null;
+    diskMtime = file ? file.mtime || 0 : 0;
+    diskEol = file && file.eol === '\r\n' ? '\r\n' : '\n';
+    histBroken = !!(file && file.histBroken);
+    lastDiskSave = 0;
     docName.value = doc.name;
     presentSegs = null; presentSel = null;
     edEl.scrollTop = 0;
@@ -478,16 +509,25 @@
     refreshHistoryUi();
     updateModeUi();
     saveLocal();
+    updateFileUi();
     editor.focus(0);
   }
 
+  // pred nahradením dokumentu: v desktop verzii Save / Don't Save / Cancel, na webe upozornenie
   async function confirmReplace() {
     flush();
-    if (!doc.revisions.length && !doc.current) return true;
     if (!dirtySinceExport) return true;
+    if (!doc.revisions.length && !doc.current && !mdPath) return true;
+    if (disk) {
+      const r = await ask('Do you want to save the changes made to “' + docTitle() + '”?\n' +
+        'The text (.md) and its history (.mdhist) will be saved.', { yes: 'Save', no: 'Cancel', alt: 'Don’t Save' });
+      if (r === true) return saveDoc(false);
+      return r === 'alt';
+    }
     return ask('The current document and its history will be replaced.\nUnsaved changes (' + histExt() + ') will be lost. Continue?');
   }
 
+  // otvorenie súboru bez cesty (web: výber súboru, pretiahnutie)
   async function openText(name, text) {
     const base = name.replace(/(\.mdhist)?\.(mdhist|md|markdown|txt|json)$/i, '');
     let parsed = null;
@@ -517,16 +557,33 @@
     reader.readAsText(file, 'utf-8');
   }
 
-  // ---------- súbory priamo na disku (nainštalovaná aplikácia, macOS) ----------
+  // ---------- súbory priamo na disku (natívna aplikácia, Claude desktop) ----------
   const dirOf = (p) => p.slice(0, p.lastIndexOf('/')) || '/';
   const baseOf = (p) => p.slice(p.lastIndexOf('/') + 1);
   const asStr = (x) => '"' + String(x).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
-  const lastDir = () => (histPath || mdPath ? dirOf(histPath || mdPath) : null);
+  const lastDir = () => (mdPath ? dirOf(mdPath) : null);
+  const docTitle = () => (mdPath ? baseOf(mdPath) : (doc.name || 'Untitled'));
+  const normText = (t) => t.replace(/\r\n?/g, '\n');
+  const isMissing = (e) => /^ENOENT/.test(String(e && e.message || e));
 
-  // spustí AppleScript; vráti výstup, null pri zrušení dialógu
-  function osa(script) {
-    return new Promise((resolve, reject) => {
-      const pr = fsApi.childProcess.spawn('osascript', ['-e', script]);
+  // natívna macOS aplikácia: všetko robí Swift (macos/MDhist/main.swift)
+  function macDisk() {
+    return {
+      kind: 'mac',
+      pickOpen: (dir) => nat('pickOpen', { dir }),
+      pickSave: (name, dir) => nat('pickSave', { name, dir }),
+      read: (p) => nat('read', { path: p }),             // -> {text, mtime}
+      stat: (p) => nat('stat', { path: p }),             // -> {mtime} | null
+      write: (p, text) => nat('write', { path: p, text }), // -> {mtime}
+      copy: (p, to) => nat('copy', { path: p, to }),
+      reveal: (p) => nat('reveal', { path: p }),
+    };
+  }
+
+  // Claude desktop (artefakt nainštalovaný ako aplikácia, povolenie full-access); dialógy cez osascript
+  function claudeDisk(desktop) {
+    const osa = (script) => new Promise((resolve, reject) => {
+      const pr = desktop.childProcess.spawn('osascript', ['-e', script]);
       let out = '', err = '';
       pr.stdout.on('data', (c) => { out += c; });
       pr.stderr.on('data', (c) => { err += c; });
@@ -537,102 +594,266 @@
         else reject(new Error(err.trim() || 'osascript exited with ' + code));
       });
     });
+    const inDir = (dir) => (dir ? ' default location (POSIX file ' + asStr(dir) + ')' : '');
+    const mtimeOf = async (p) => (await desktop.fs.stat(p)).mtimeMs;
+    return {
+      kind: 'claude',
+      pickOpen: (dir) => osa('POSIX path of (choose file with prompt "Open .md or .mdhist"' + inDir(dir) + ')'),
+      pickSave: (name, dir) => osa('POSIX path of (choose file name with prompt ' +
+        asStr('Save the text (.md); its history is saved next to it as .mdhist') + ' default name ' + asStr(name) + inDir(dir) + ')'),
+      read: async (p) => ({ text: await desktop.fs.readFile(p, 'utf8'), mtime: await mtimeOf(p) }),
+      stat: async (p) => { try { return { mtime: await mtimeOf(p) }; } catch (e) { if (isMissing(e)) return null; throw e; } },
+      write: async (p, text) => { await desktop.fs.writeFile(p, text, 'utf8'); return { mtime: await mtimeOf(p) }; },
+      copy: (p, to) => desktop.fs.copyFile(p, to),
+      reveal: (p) => desktop.shell.showItemInFolder(p),
+    };
   }
-  const inDir = (dir) => (dir ? ' default location (POSIX file ' + asStr(dir) + ')' : '');
-  const pickOpen = () => osa('POSIX path of (choose file with prompt "Open .md or .mdhist"' + inDir(lastDir()) + ')');
-  const pickSave = (prompt, name) => osa('POSIX path of (choose file name with prompt ' + asStr(prompt) + ' default name ' + asStr(name) + inDir(lastDir()) + ')');
 
-  // chyba prístupu k disku: bez povolenia sa vráti k sťahovaniu
+  async function readMaybe(p) {
+    try { return await disk.read(p); } catch (e) { if (isMissing(e)) return null; throw e; }
+  }
+
+  // chyba prístupu k disku; v Claude desktop bez povolenia sa vráti k sťahovaniu
   function fsFail(e) {
     const m = String(e && e.message || e);
-    if (/^EPERM/.test(m)) {
-      fsApi = null;
+    if (/^EPERM/.test(m) && disk && disk.kind === 'claude') {
+      disk = null;
       updateFileUi();
       toastStatus('Access to files was not allowed – files are downloaded instead.');
     } else notify('File operation failed: ' + m);
     return false;
   }
 
-  async function openNative() {
-    let p, text;
-    try {
-      p = await pickOpen();
-      if (!p) return;
-      text = await fsApi.fs.readFile(p, 'utf8');
-    } catch (e) { return fsFail(e); }
-    const kind = await openText(baseOf(p), text);
-    if (!kind) return;
-    if (kind === 'hist') histPath = p; else mdPath = p;
+  // operácie, ktoré menia otvorený dokument, idú po jednej (Finder môže poslať súbor kedykoľvek)
+  let fileOps = Promise.resolve();
+  function serial(fn) {
+    const r = fileOps.then(fn, fn);
+    fileOps = r.catch(() => {});
+    return r;
+  }
+
+  // otvorí .md alebo .mdhist z disku (Open…, Finder, pretiahnutie): načíta oba súbory dvojice a zosúladí ich
+  function openPath(p) {
+    return serial(async () => {
+      if (!disk) return false;
+      try {
+        flush();
+        const md = mdPathFor(p);
+        if (mdPath && md === mdPath) { await checkDisk(true); return true; }   // ten istý dokument: len kontrola disku
+        if (!(await confirmReplace())) return false;
+        return await loadFromDisk(md, p);
+      } catch (e) { return fsFail(e); }
+    });
+  }
+
+  async function loadFromDisk(md, requested, keep) {
+    const hp = histPathFor(md);
+    const mdF = await readMaybe(md);
+    const hF = await readMaybe(hp);
+    if (!mdF && !hF) { notify('File not found: ' + (requested || md)); return false; }
+    const name = baseOf(stripExt(md));
+    let d = null, warn = '', note = '', dirty = false, broken = false;
+    if (hF) {
+      try {
+        d = H.parse(hF.text);
+        const err = H.verify(d);
+        if (err) warn = 'Warning: ' + baseOf(hp) + ': ' + err + '\nThe saved current text is shown; part of the history may be unreliable.';
+      } catch (e) {
+        d = null; broken = true;
+        warn = 'The history file ' + baseOf(hp) + ' could not be read (' + e.message + ').\n' +
+          'A new history starts from ' + baseOf(md) + '. When you save, the old file is kept as ' + baseOf(hp) + '.bak.';
+      }
+    }
+    const mdText = mdF ? normText(mdF.text) : null;
+    if (d) {
+      d.name = name;
+      if (mdText === null) {
+        note = baseOf(md) + ' does not exist – Save creates it from the history.';
+        dirty = true;
+      } else if (mdText !== d.current) {
+        if (mdF.mtime > hF.mtime) {
+          // .md upravil iný program po poslednom uložení histórie -> zmena sa pridá ako nová revízia
+          H.commit(d, mdText, Date.now());
+          note = baseOf(md) + ' was changed outside MDhist – the change was added to the history as rev. ' + nf(d.revisions.length) + '.';
+        } else {
+          note = baseOf(md) + ' is older than its history – the newer text from ' + baseOf(hp) + ' is shown; Save updates ' + baseOf(md) + '.';
+        }
+        dirty = true;
+      } else {
+        note = 'Opened ' + baseOf(md) + ' with its history (' + nf(d.revisions.length) + ' ' + plRev(d.revisions.length) + ').';
+      }
+    } else {
+      d = H.create(mdText, name);
+      if (!broken) note = 'Opened ' + baseOf(md) + ' – it has no ' + baseOf(hp) + ' yet, the history starts now.';
+    }
+    loadDoc(d, { mdPath: md, mtime: mdF ? mdF.mtime : 0, eol: mdF && /\r\n/.test(mdF.text) ? '\r\n' : '\n', histBroken: broken });
+    if (keep) {   // obnovenie posledného dokumentu po štarte: zachovať base a zobrazenie
+      cpRev = Math.min(keep.cpRev || 0, doc.revisions.length);
+      diffOn = !!keep.diffOn; rw = keep.rw !== false;
+      editor.setMode(diffOn ? 'suggestion' : 'final');
+      editor.setSegs(annotate(cpRev, doc.revisions.length), { caret: doc.current.length, resetUndo: true });
+      editor.setReadOnly(!isRw());
+      refreshHistoryUi(); updateModeUi();
+    }
+    if (dirty) dirtySinceExport = true;
+    saveLocal();
+    rememberLast();
+    if (warn) notify(warn); else if (!keep || dirty) toastStatus(note);
+    return true;
+  }
+
+  // zmena .md iným programom -> nová revízia (nič sa nestratí, predošlý text ostáva v histórii)
+  function applyExternal(text) {
+    H.commit(doc, text, Date.now());
+    if (viewRev === null) editor.setSegs(annotate(cpRev, doc.revisions.length));
+    else presentSegs = null;
+    dirtySinceExport = true;
+    refreshHistoryUi();
+    updateModeUi();
     saveLocal();
   }
 
-  async function writeTo(p, text) {
-    await fsApi.fs.writeFile(p, text, 'utf8');
+  // kontrola, či .md na disku nezmenil iný program (návrat do okna, opätovné otvorenie)
+  let checking = false;
+  async function checkDisk(explicit) {
+    if (!disk || !mdPath || checking || saving) return;
+    checking = true;
+    try {
+      const st = await disk.stat(mdPath);
+      if (!st) { if (explicit) toastStatus(baseOf(mdPath) + ' no longer exists – Save creates it again.'); return; }
+      if (st.mtime === diskMtime) { if (explicit) toastStatus(baseOf(mdPath) + ' is already open and up to date.'); return; }
+      const f = await disk.read(mdPath);
+      const text = normText(f.text);
+      flush();
+      if (text === doc.current) { diskMtime = f.mtime; saveLocal(); return; }
+      if (dirtySinceExport) {
+        const ok = await ask(baseOf(mdPath) + ' was changed by another program.\n' +
+          'Load the version from disk? Your unsaved text stays in the history.', { yes: 'Load from disk', no: 'Keep mine' });
+        diskMtime = f.mtime;
+        if (!ok) { saveLocal(); return; }
+        applyExternal(text);
+      } else {
+        diskMtime = f.mtime;
+        applyExternal(text);
+        await writeHist(mdPath);   // .md je už na disku, doplní sa len história
+        dirtySinceExport = false; lastDiskSave = Date.now();
+        saveLocal();
+      }
+      toastStatus(baseOf(mdPath) + ' was changed outside MDhist – added to the history as rev. ' + nf(doc.revisions.length) + '.');
+    } catch (e) { console.warn('Kontrola disku:', e); }
+    finally { checking = false; updateStatus(); }
   }
 
-  async function saveHistNative(asNew) {
-    flush();
-    let p = histPath;
+  async function writeHist(md) {
+    const hp = histPathFor(md);
+    if (histBroken && md === mdPath) {
+      try { await disk.copy(hp, hp + '.bak'); } catch (e) { /* nebol */ }
+    }
+    await disk.write(hp, H.serialize(doc));
+    histBroken = false;
+  }
+
+  // ⌘S: text do <meno>.md a celá história do <meno>.mdhist; Save As… = nová dvojica súborov
+  let saving = false;
+  async function saveDoc(asNew) {
+    if (!disk || saving) return false;
+    saving = true;
     try {
-      if (!p || asNew) {
-        p = await pickSave('Save the text with its full history', safeName() + '.mdhist');
-        if (!p) return false;
-        if (!/\.(mdhist|json)$/i.test(p)) {
-          p += '.mdhist';
-          if (await fsApi.fs.exists(p) && !(await ask('File ' + baseOf(p) + ' already exists.\nReplace it?'))) return false;
+      flush();
+      let md = mdPath;
+      if (!md || asNew) {
+        const picked = await disk.pickSave(safeName() + '.md', lastDir());
+        if (!picked) return false;
+        md = /\.(md|markdown|txt)$/i.test(picked) ? picked : picked + '.md';
+        const hp = histPathFor(md);
+        if (md !== mdPath && await disk.stat(hp) &&
+            !(await ask(baseOf(hp) + ' already exists in that folder and will be replaced by the history of this document. Continue?'))) return false;
+      } else {
+        // .md medzitým zmenil iný program?
+        const st = await disk.stat(md);
+        if (st && diskMtime && st.mtime !== diskMtime) {
+          const f = await disk.read(md);
+          const text = normText(f.text);
+          if (text !== doc.current) {
+            if (!(await ask(baseOf(md) + ' was changed by another program since it was opened.\n' +
+              'Overwrite it? Its content from disk is kept in the history.', { yes: 'Overwrite' }))) return false;
+            const mine = doc.current;
+            H.commit(doc, text, Date.now());   // verzia z disku ostane v histórii
+            H.commit(doc, mine, Date.now());
+            refreshHistoryUi();
+          }
         }
       }
-      await writeTo(p, H.serialize(doc));
+      if (md !== mdPath) histBroken = false;
+      const out = diskEol === '\r\n' ? doc.current.replace(/\n/g, '\r\n') : doc.current;
+      const r = await disk.write(md, out);
+      await writeHist(md);
+      mdPath = md;
+      diskMtime = r && r.mtime ? r.mtime : 0;
+      doc.name = baseOf(stripExt(md));
+      docName.value = doc.name;
+      dirtySinceExport = false;
+      lastDiskSave = Date.now();
+      saveLocal();
+      rememberLast();
+      toastStatus('Saved ' + baseOf(md) + ' + ' + baseOf(histPathFor(md)));
+      return true;
     } catch (e) { return fsFail(e); }
-    histPath = p;
-    dirtySinceExport = false;
-    saveLocal();
-    toastStatus('Saved ' + p);
-    return true;
+    finally { saving = false; updateStatus(); }
   }
 
-  async function saveMdNative() {
-    flush();
-    let p = mdPath;
-    try {
-      if (!p) {
-        p = await pickSave('Save the current text as Markdown', safeName() + '.md');
-        if (!p) return false;
-      }
-      await writeTo(p, doc.current);
-    } catch (e) { return fsFail(e); }
-    mdPath = p;
-    saveLocal();
-    toastStatus('Saved ' + p);
-    return true;
+  async function openDialog() {
+    if (!disk) { $('fileInput').click(); return; }
+    let p;
+    try { p = await disk.pickOpen(lastDir()); } catch (e) { return fsFail(e); }
+    if (p) await openPath(p);
+  }
+
+  const LAST_KEY = 'mdhist-desktop:last';
+  function rememberLast() {
+    if (!disk) return;
+    try { if (mdPath) localStorage.setItem(LAST_KEY, mdPath); else localStorage.removeItem(LAST_KEY); } catch (e) { /* nevadí */ }
+  }
+
+  let lastNativeState = '';
+  function pushNativeState() {
+    if (!nativeMac) return;
+    const st = { title: docTitle() + ' — MDhist', path: mdPath, dirty: !!dirtySinceExport };
+    const k = JSON.stringify(st);
+    if (k === lastNativeState) return;
+    lastNativeState = k;
+    nat('state', st).catch(() => {});
   }
 
   function updateFileUi() {
-    const nat = !!fsApi;
-    $('fileGroup').hidden = menuMode && nat;
-    $('btnSaveAs').hidden = !nat;
-    $('btnSaveHist').textContent = nat ? 'Save' : 'Save .mdhist';
-    $('btnSaveHist').title = nat
-      ? 'Save the text with its full history to ' + (histPath ? histPath : 'a .mdhist file') + ' (Ctrl/⌘+S)'
+    const d = !!disk;
+    $('fileGroup').hidden = d && menuMode;
+    $('btnSaveAs').hidden = !d;
+    $('btnExportMd').hidden = d;   // v desktop verzii ⌘S ukladá .md aj .mdhist naraz
+    $('btnSaveHist').textContent = d ? 'Save' : 'Save .mdhist';
+    $('btnSaveHist').title = d
+      ? 'Save ' + (mdPath ? baseOf(mdPath) + ' + ' + baseOf(histPathFor(mdPath)) : 'the text (.md) and its history (.mdhist)') + ' (⌘S)'
       : 'Download the text with its full history as .mdhist (Ctrl/⌘+S)';
-    $('btnExportMd').title = nat ? 'Save the current text as .md' + (mdPath ? ' to ' + mdPath : '') : 'Download the current text as .md';
-    docName.title = nat && histPath ? histPath : '';
+    docName.readOnly = d && !!mdPath;
+    docName.title = d && mdPath ? mdPath : '';
+    pushNativeState();
   }
 
+  // web / Claude artefakt bez disku: sťahovanie
   function exportMd() {
-    if (fsApi) return saveMdNative();
     flush();
     download(safeName() + '.md', doc.current, 'text/markdown;charset=utf-8');
   }
 
   async function saveHist(asNew) {
-    if (fsApi) return saveHistNative(asNew === true);
+    if (disk) return saveDoc(asNew === true);
     flush();
     const fname = safeName() + histExt();
-    if (!(await download(fname, H.serialize(doc), 'application/json;charset=utf-8'))) return;
+    if (!(await download(fname, H.serialize(doc), 'application/json;charset=utf-8'))) return false;
     dirtySinceExport = false;
     saveLocal();
     toastStatus('Downloaded ' + fname);
+    return true;
   }
 
   // ---------- stavový riadok ----------
@@ -661,20 +882,27 @@
     const lines = t ? t.split('\n').length : 1;
     $('stText').textContent = nf(t.length) + ' characters · ' + nf(words) + ' words · ' + nf(lines) + (lines === 1 ? ' line' : ' lines');
     $('stHist').textContent = nf(doc.revisions.length) + ' ' + plRev(doc.revisions.length) + ' since ' + fmtFull(doc.created);
-    $('stSave').textContent = toastMsg || lastSaveError ||
-      (lastSaved ? 'autosaved in browser ' + fmtTimeSec(lastSaved) : '') +
-      (dirtySinceExport ? (fsApi ? ' · unsaved changes' : ' · .mdhist not downloaded yet') : '');
-    if (fsApi) updateFileUi();
+    $('stSave').textContent = toastMsg || lastSaveError || (disk
+      ? (dirtySinceExport ? 'unsaved changes' : lastDiskSave ? 'saved ' + fmtTimeSec(lastDiskSave) : mdPath ? 'saved' : 'not saved yet')
+      : (lastSaved ? 'autosaved in browser ' + fmtTimeSec(lastSaved) : '') +
+        (dirtySinceExport ? ' · .mdhist not downloaded yet' : ''));
+    if (disk) pushNativeState();
   }
 
   // ---------- udalosti ----------
   edEl.addEventListener('blur', flush);
   docName.addEventListener('input', () => { doc.name = docName.value; scheduleSave(); });
 
-  async function newDoc() { if (await confirmReplace()) loadDoc(H.create('', 'document')); }
-  function openAny() { if (fsApi) openNative(); else $('fileInput').click(); }
+  function newDoc() {
+    return serial(async () => {
+      if (!(await confirmReplace())) return false;
+      loadDoc(H.create('', disk ? 'Untitled' : 'document'));
+      rememberLast();
+      return true;
+    });
+  }
   $('btnNew').onclick = newDoc;
-  $('btnOpen').onclick = openAny;
+  $('btnOpen').onclick = openDialog;
   $('btnSaveAs').onclick = () => saveHist(true);
   $('fileInput').onchange = (e) => { const f = e.target.files[0]; if (f) openFile(f); e.target.value = ''; };
   $('btnExportMd').onclick = exportMd;
@@ -791,7 +1019,7 @@
         try {
           if (desktop.fs && desktop.childProcess && (await desktop.os.platform()) === 'darwin') {
             const st = await desktop.permissions.state('full-access');
-            if (st === 'granted' || st === 'prompt') { fsApi = desktop; updateFileUi(); updateStatus(); }
+            if (st === 'granted' || st === 'prompt') { disk = claudeDisk(desktop); updateFileUi(); updateStatus(); }
           }
         } catch (e) { console.warn('Súbory na disku nie sú dostupné:', e); }
         // New / Open / Save v menu aplikácie (len macOS, Windows menu bar nemá)
@@ -800,12 +1028,10 @@
             await desktop.Menu.setApplicationMenu([
               { label: 'File', submenu: [
                 { label: 'New', accelerator: 'CmdOrCtrl+N', click: () => { newDoc(); } },
-                { label: 'Open…', accelerator: 'CmdOrCtrl+O', click: () => { openAny(); } },
+                { label: 'Open…', accelerator: 'CmdOrCtrl+O', click: () => { openDialog(); } },
                 { type: 'separator' },
                 { label: 'Save', accelerator: 'CmdOrCtrl+S', click: () => { saveHist(); } },
                 { label: 'Save As…', accelerator: 'CmdOrCtrl+Shift+S', click: () => { saveHist(true); } },
-                { type: 'separator' },
-                { label: 'Save as Markdown (.md)', accelerator: 'CmdOrCtrl+E', click: () => { exportMd(); } },
               ] },
               { role: 'editMenu' },
               { label: 'View', submenu: [
@@ -836,6 +1062,67 @@
     })();
   }
 
+  // ---------- natívna macOS aplikácia (macos/MDhist) ----------
+  // príkazy z menu aplikácie a z Findera; Swift ich volá cez callAsyncJavaScript
+  window.MDhistApp = {
+    openPath: (p) => openPath(p),
+    async command(name) {
+      switch (name) {
+        case 'new': return newDoc();
+        case 'open': await openDialog(); return true;
+        case 'save': return saveDoc(false);
+        case 'saveAs': return saveDoc(true);
+        case 'reveal': if (disk && mdPath) { await disk.reveal(mdPath); return true; } return false;
+        case 'undo': editor.undo(); return true;
+        case 'redo': editor.redo(); return true;
+        case 'toggleHist': setHistVisible(!histVisible); return true;
+        case 'toggleDiff': setDiff(!diffOn); return true;
+        case 'toggleRw': setRw(!isRw()); return true;
+        case 'focusHistory': if (activePane === 'history') focusEditor(); else focusHistory(); return true;
+        default: return false;
+      }
+    },
+    // pred zatvorením okna / ukončením: dokončiť revíziu a povedať, či sú neuložené zmeny
+    prepareClose() {
+      flush();
+      saveLocal();
+      return { dirty: !!dirtySinceExport, name: docTitle() };
+    },
+    // „Don't Save“: lokálna kópia s neuloženými zmenami sa zahodí
+    discard() {
+      discarded = true;
+      try { localStorage.removeItem(STORE_KEY); } catch (e) { /* nevadí */ }
+      return true;
+    },
+  };
+
+  async function startNative() {
+    disk = macDisk();
+    menuMode = true;
+    updateFileUi();
+    updateStatus();
+    let launch = null;
+    try { launch = await nat('ready'); } catch (e) { console.warn('MDhist native:', e); }
+    if (launch && launch.open) { await openPath(launch.open); return; }
+    // bez súboru z Findera: posledný dokument
+    let last = mdPath;
+    try { last = last || localStorage.getItem(LAST_KEY); } catch (e) { /* nevadí */ }
+    if (dirtySinceExport && (doc.revisions.length || doc.current)) {
+      toastStatus('Unsaved changes from the last session were restored.');
+      await serial(() => checkDisk(false));
+    } else if (last) {
+      const keep = { cpRev, diffOn, rw };
+      await serial(async () => {
+        try {
+          if (await disk.stat(last) || await disk.stat(histPathFor(last))) return await loadFromDisk(last, last, last === mdPath ? keep : null);
+        } catch (e) { console.warn('Posledný dokument:', e); }
+        return false;
+      });
+    }
+  }
+  // návrat do okna: nezmenil .md medzitým iný program (Claude Code, git, iný editor)?
+  window.addEventListener('focus', () => { if (disk && disk.kind === 'mac') serial(() => checkDisk(false)); });
+
   // ---------- štart ----------
   if (!loadLocal()) doc = H.create('', 'document');
   docName.value = doc.name;
@@ -846,4 +1133,5 @@
   updateModeUi();
   editor.focus(doc.current.length);
   updateCaret({ start: doc.current.length, end: doc.current.length, focus: doc.current.length });
+  if (nativeMac) startNative();
 })();
