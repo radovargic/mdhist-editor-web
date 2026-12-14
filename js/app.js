@@ -3,6 +3,9 @@
   'use strict';
 
   const H = window.MdHistory, T = window.MdTrack, D = window.MdDiff;
+  const APP_VERSION = '7.9';
+  document.title = 'MDhist v' + APP_VERSION;   // titulok okna / karty s verziou
+  document.getElementById('stVer').textContent = 'MDhist v' + APP_VERSION;
   const STORE_KEY = 'mdhist-editor-v7:doc';
   const IDLE_MS = 1200;      // po tejto pauze v písaní sa uloží revízia
   const MAX_PENDING_MS = 8000;
@@ -32,7 +35,34 @@
   const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const oneLine = (s, n) => { s = s.replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n) + '…' : s; };
 
-  function download(name, text, type) {
+  // V artefakte (claude.ai) je sťahovanie cez <a download> zablokované – ukladá sa cez schopnosť "downloads".
+  // Prípona .mdhist tam nie je povolená, preto sa história ukladá ako .mdhist.json.
+  const inArtifact = !!(window.claude && typeof window.claude.use === 'function');
+  let dlApi = null;
+  if (inArtifact) {
+    try { window.claude.use('downloads').then((x) => { dlApi = x; }).catch(() => {}); } catch (e) { /* nedostupné */ }
+  }
+  // V nainštalovanej aplikácii na macOS (povolenie full-access) sa ukladá priamo na disk – fsApi je potom desktop API.
+  let fsApi = null;
+  let menuMode = false;   // New/Open/Save sú v menu aplikácie (macOS), nie v paneli
+  let histPath = null, mdPath = null;   // súbor .mdhist / .md, s ktorým je dokument spojený
+  const histExt = () => (inArtifact && !fsApi ? '.mdhist.json' : '.mdhist');
+  const DL_ERR = {
+    declined: 'Download cancelled.',
+    rate_limited: 'Another download is waiting for confirmation – try again in a moment.',
+    host_unavailable: 'This app cannot save files here – open the page in a browser or on a computer.',
+  };
+
+  // vráti Promise<boolean> – true, ak sa súbor uložil
+  async function download(name, text, type) {
+    if (inArtifact) {
+      if (!dlApi) { toastStatus('Saving files is not available in this view.'); return false; }
+      try { await dlApi.save({ filename: name, data: text }); return true; }
+      catch (e) {
+        toastStatus(DL_ERR[e && e.code] || ('Download failed' + (e && e.message ? ': ' + e.message : '.')));
+        return false;
+      }
+    }
     const blob = new Blob([text], { type });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -41,7 +71,34 @@
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    return true;
   }
+
+  // vlastný dialóg namiesto confirm/alert (v artefakte sú zablokované)
+  const dlg = $('dlg'), dlgMsg = $('dlgMsg'), dlgYes = $('dlgYes'), dlgNo = $('dlgNo');
+  let dlgResolve = null;
+  function closeDlg(val) {
+    if (!dlgResolve) return;
+    const r = dlgResolve; dlgResolve = null;
+    dlg.hidden = true;
+    r(val);
+  }
+  function ask(msg, okOnly) {
+    if (dlgResolve) closeDlg(false);
+    dlgMsg.textContent = msg;
+    dlgNo.hidden = !!okOnly;
+    dlgYes.textContent = okOnly ? 'OK' : 'Continue';
+    dlg.hidden = false;
+    dlgYes.focus();
+    return new Promise((res) => { dlgResolve = res; });
+  }
+  const notify = (msg) => ask(msg, true);
+  dlgYes.onclick = () => closeDlg(true);
+  dlgNo.onclick = () => closeDlg(false);
+  dlg.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Escape') { e.preventDefault(); closeDlg(false); }
+  });
   function safeName() { return (doc.name || 'document').replace(/[\\/:*?"<>|]+/g, '_').trim() || 'document'; }
 
   // ---------- editor ----------
@@ -84,7 +141,7 @@
   function saveLocal() {
     clearTimeout(saveTimer);
     try {
-      localStorage.setItem(STORE_KEY, JSON.stringify({ doc, cpRev, diffOn, rw, dirtySinceExport }));
+      localStorage.setItem(STORE_KEY, JSON.stringify({ doc, cpRev, diffOn, rw, dirtySinceExport, histPath, mdPath }));
       lastSaved = Date.now(); lastSaveError = null;
     } catch (e) {
       lastSaveError = 'Local save failed (history too large?) – save the .mdhist file.';
@@ -104,6 +161,8 @@
       diffOn = !!st.diffOn;
       rw = st.rw !== false;
       dirtySinceExport = !!st.dirtySinceExport;
+      histPath = typeof st.histPath === 'string' ? st.histPath : null;
+      mdPath = typeof st.mdPath === 'string' ? st.mdPath : null;
       return true;
     } catch (e) {
       console.warn('Nepodarilo sa načítať lokálny dokument', e);
@@ -409,6 +468,7 @@
   function loadDoc(d) {
     doc = d;
     viewRev = null; cpRev = 0; diffOn = false; rw = true; dirtySinceExport = false; listLimit = LIST_PAGE;
+    histPath = null; mdPath = null;
     docName.value = doc.name;
     presentSegs = null; presentSel = null;
     edEl.scrollTop = 0;
@@ -421,31 +481,33 @@
     editor.focus(0);
   }
 
-  function confirmReplace() {
+  async function confirmReplace() {
     flush();
     if (!doc.revisions.length && !doc.current) return true;
     if (!dirtySinceExport) return true;
-    return confirm('The current document and its history will be replaced.\nUnsaved changes (.mdhist) will be lost. Continue?');
+    return ask('The current document and its history will be replaced.\nUnsaved changes (' + histExt() + ') will be lost. Continue?');
   }
 
-  function openText(name, text) {
-    const base = name.replace(/\.(mdhist|md|markdown|txt|json)$/i, '');
+  async function openText(name, text) {
+    const base = name.replace(/(\.mdhist)?\.(mdhist|md|markdown|txt|json)$/i, '');
     let parsed = null;
     if (/\.(mdhist|json)$/i.test(name) || /^\s*\{/.test(text)) {
       try { parsed = H.parse(text); } catch (e) {
-        if (/\.mdhist$/i.test(name)) { alert('Could not open the file: ' + e.message); return; }
+        if (/\.mdhist(\.json)?$/i.test(name)) { notify('Could not open the file: ' + e.message); return false; }
       }
     }
-    if (!confirmReplace()) return;
+    if (!(await confirmReplace())) return false;
     if (parsed) {
       const err = H.verify(parsed);
-      if (err) alert('Warning: ' + err + '\nThe saved current text will be shown; part of the history may be unreliable.');
+      if (err) notify('Warning: ' + err + '\nThe saved current text will be shown; part of the history may be unreliable.');
       parsed.name = base;   // názov dokumentu = názov otvoreného súboru
       loadDoc(parsed);
       toastStatus('History loaded: ' + nf(doc.revisions.length) + ' ' + plRev(doc.revisions.length) + '.');
+      return 'hist';
     } else {
       loadDoc(H.create(text.replace(/\r\n?/g, '\n'), base));
       toastStatus('Text loaded; history starts from this state.');
+      return 'text';
     }
   }
 
@@ -455,17 +517,122 @@
     reader.readAsText(file, 'utf-8');
   }
 
+  // ---------- súbory priamo na disku (nainštalovaná aplikácia, macOS) ----------
+  const dirOf = (p) => p.slice(0, p.lastIndexOf('/')) || '/';
+  const baseOf = (p) => p.slice(p.lastIndexOf('/') + 1);
+  const asStr = (x) => '"' + String(x).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
+  const lastDir = () => (histPath || mdPath ? dirOf(histPath || mdPath) : null);
+
+  // spustí AppleScript; vráti výstup, null pri zrušení dialógu
+  function osa(script) {
+    return new Promise((resolve, reject) => {
+      const pr = fsApi.childProcess.spawn('osascript', ['-e', script]);
+      let out = '', err = '';
+      pr.stdout.on('data', (c) => { out += c; });
+      pr.stderr.on('data', (c) => { err += c; });
+      pr.on('error', reject);
+      pr.on('close', (code) => {
+        if (code === 0) resolve(out.replace(/\n$/, ''));
+        else if (/-128/.test(err)) resolve(null);
+        else reject(new Error(err.trim() || 'osascript exited with ' + code));
+      });
+    });
+  }
+  const inDir = (dir) => (dir ? ' default location (POSIX file ' + asStr(dir) + ')' : '');
+  const pickOpen = () => osa('POSIX path of (choose file with prompt "Open .md or .mdhist"' + inDir(lastDir()) + ')');
+  const pickSave = (prompt, name) => osa('POSIX path of (choose file name with prompt ' + asStr(prompt) + ' default name ' + asStr(name) + inDir(lastDir()) + ')');
+
+  // chyba prístupu k disku: bez povolenia sa vráti k sťahovaniu
+  function fsFail(e) {
+    const m = String(e && e.message || e);
+    if (/^EPERM/.test(m)) {
+      fsApi = null;
+      updateFileUi();
+      toastStatus('Access to files was not allowed – files are downloaded instead.');
+    } else notify('File operation failed: ' + m);
+    return false;
+  }
+
+  async function openNative() {
+    let p, text;
+    try {
+      p = await pickOpen();
+      if (!p) return;
+      text = await fsApi.fs.readFile(p, 'utf8');
+    } catch (e) { return fsFail(e); }
+    const kind = await openText(baseOf(p), text);
+    if (!kind) return;
+    if (kind === 'hist') histPath = p; else mdPath = p;
+    saveLocal();
+  }
+
+  async function writeTo(p, text) {
+    await fsApi.fs.writeFile(p, text, 'utf8');
+  }
+
+  async function saveHistNative(asNew) {
+    flush();
+    let p = histPath;
+    try {
+      if (!p || asNew) {
+        p = await pickSave('Save the text with its full history', safeName() + '.mdhist');
+        if (!p) return false;
+        if (!/\.(mdhist|json)$/i.test(p)) {
+          p += '.mdhist';
+          if (await fsApi.fs.exists(p) && !(await ask('File ' + baseOf(p) + ' already exists.\nReplace it?'))) return false;
+        }
+      }
+      await writeTo(p, H.serialize(doc));
+    } catch (e) { return fsFail(e); }
+    histPath = p;
+    dirtySinceExport = false;
+    saveLocal();
+    toastStatus('Saved ' + p);
+    return true;
+  }
+
+  async function saveMdNative() {
+    flush();
+    let p = mdPath;
+    try {
+      if (!p) {
+        p = await pickSave('Save the current text as Markdown', safeName() + '.md');
+        if (!p) return false;
+      }
+      await writeTo(p, doc.current);
+    } catch (e) { return fsFail(e); }
+    mdPath = p;
+    saveLocal();
+    toastStatus('Saved ' + p);
+    return true;
+  }
+
+  function updateFileUi() {
+    const nat = !!fsApi;
+    $('fileGroup').hidden = menuMode && nat;
+    $('btnSaveAs').hidden = !nat;
+    $('btnSaveHist').textContent = nat ? 'Save' : 'Save .mdhist';
+    $('btnSaveHist').title = nat
+      ? 'Save the text with its full history to ' + (histPath ? histPath : 'a .mdhist file') + ' (Ctrl/⌘+S)'
+      : 'Download the text with its full history as .mdhist (Ctrl/⌘+S)';
+    $('btnExportMd').title = nat ? 'Save the current text as .md' + (mdPath ? ' to ' + mdPath : '') : 'Download the current text as .md';
+    docName.title = nat && histPath ? histPath : '';
+  }
+
   function exportMd() {
+    if (fsApi) return saveMdNative();
     flush();
     download(safeName() + '.md', doc.current, 'text/markdown;charset=utf-8');
   }
 
-  function saveHist() {
+  async function saveHist(asNew) {
+    if (fsApi) return saveHistNative(asNew === true);
     flush();
-    download(safeName() + '.mdhist', H.serialize(doc), 'application/json;charset=utf-8');
+    const fname = safeName() + histExt();
+    if (!(await download(fname, H.serialize(doc), 'application/json;charset=utf-8'))) return;
     dirtySinceExport = false;
     saveLocal();
-    toastStatus('Downloaded ' + safeName() + '.mdhist');
+    toastStatus('Downloaded ' + fname);
   }
 
   // ---------- stavový riadok ----------
@@ -496,18 +663,22 @@
     $('stHist').textContent = nf(doc.revisions.length) + ' ' + plRev(doc.revisions.length) + ' since ' + fmtFull(doc.created);
     $('stSave').textContent = toastMsg || lastSaveError ||
       (lastSaved ? 'autosaved in browser ' + fmtTimeSec(lastSaved) : '') +
-      (dirtySinceExport ? ' · .mdhist not downloaded yet' : '');
+      (dirtySinceExport ? (fsApi ? ' · unsaved changes' : ' · .mdhist not downloaded yet') : '');
+    if (fsApi) updateFileUi();
   }
 
   // ---------- udalosti ----------
   edEl.addEventListener('blur', flush);
   docName.addEventListener('input', () => { doc.name = docName.value; scheduleSave(); });
 
-  $('btnNew').onclick = () => { if (confirmReplace()) loadDoc(H.create('', 'document')); };
-  $('btnOpen').onclick = () => $('fileInput').click();
+  async function newDoc() { if (await confirmReplace()) loadDoc(H.create('', 'document')); }
+  function openAny() { if (fsApi) openNative(); else $('fileInput').click(); }
+  $('btnNew').onclick = newDoc;
+  $('btnOpen').onclick = openAny;
+  $('btnSaveAs').onclick = () => saveHist(true);
   $('fileInput').onchange = (e) => { const f = e.target.files[0]; if (f) openFile(f); e.target.value = ''; };
   $('btnExportMd').onclick = exportMd;
-  $('btnSaveHist').onclick = saveHist;
+  $('btnSaveHist').onclick = () => saveHist();
   segBtns.forEach((b) => { b.onclick = () => setDiff(b.dataset.mode === 'suggestion'); });
   rwBtns.forEach((b) => { b.onclick = () => setRw(b.dataset.rw === 'rw'); });
   $('btnLabel').onclick = addLabel;
@@ -564,7 +735,9 @@
 
   document.addEventListener('keydown', (e) => {
     const mod = e.metaKey || e.ctrlKey;
-    if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); saveHist(); }
+    if (menuMode && mod && /^[sone]$/i.test(e.key)) return;   // tieto skratky obsluhuje menu aplikácie
+    if (mod && e.shiftKey && e.key.toLowerCase() === 's') { e.preventDefault(); saveHist(true); }
+    else if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); saveHist(); }
     else if (mod && e.key.toLowerCase() === 'o') { e.preventDefault(); $('btnOpen').click(); }
     else if (mod && e.shiftKey && e.key.toLowerCase() === 'h') { e.preventDefault(); setHistVisible(!histVisible); }
     else if (mod && e.shiftKey && e.key.toLowerCase() === 'm') { e.preventDefault(); setDiff(!diffOn); }
@@ -583,6 +756,85 @@
 
   window.addEventListener('beforeunload', () => { flush(); saveLocal(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) { flush(); saveLocal(); } });
+
+  // ---------- desktopová aplikácia (Claude desktop) ----------
+  function drawIcon() {
+    const c = document.createElement('canvas');
+    c.width = c.height = 256;
+    const g = c.getContext('2d');
+    const r = 52, x = 16, y = 16, w = 224, h = 224;
+    g.beginPath();
+    g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
+    g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
+    const grad = g.createLinearGradient(0, y, 0, y + h);
+    grad.addColorStop(0, '#3b6fc6'); grad.addColorStop(1, '#244c93');
+    g.fillStyle = grad; g.fill();
+    g.fillStyle = '#ffffff';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = '700 96px Menlo, "SF Mono", monospace';
+    g.fillText('MD', 128, 112);
+    g.fillStyle = 'rgba(255,255,255,.75)';
+    g.font = '400 42px Menlo, "SF Mono", monospace';
+    g.fillText('hist', 128, 182);
+    return c.toDataURL('image/png');
+  }
+
+  if (inArtifact) {
+    (async () => {
+      let desktop = null;
+      try { desktop = await window.claude.use('desktop'); } catch (e) { return; }
+      if (!desktop) return;
+      if (desktop.app && desktop.app.dock) {
+        // beží v okne nainštalovanej aplikácie
+        desktop.app.dock.setIcon(drawIcon()).catch((e) => console.warn('Ikona aplikácie:', e));
+        // priame ukladanie na disk: len macOS (dialógy cez osascript) a len ak povolenie nie je odmietnuté
+        try {
+          if (desktop.fs && desktop.childProcess && (await desktop.os.platform()) === 'darwin') {
+            const st = await desktop.permissions.state('full-access');
+            if (st === 'granted' || st === 'prompt') { fsApi = desktop; updateFileUi(); updateStatus(); }
+          }
+        } catch (e) { console.warn('Súbory na disku nie sú dostupné:', e); }
+        // New / Open / Save v menu aplikácie (len macOS, Windows menu bar nemá)
+        try {
+          if ((await desktop.os.platform()) === 'darwin') {
+            await desktop.Menu.setApplicationMenu([
+              { label: 'File', submenu: [
+                { label: 'New', accelerator: 'CmdOrCtrl+N', click: () => { newDoc(); } },
+                { label: 'Open…', accelerator: 'CmdOrCtrl+O', click: () => { openAny(); } },
+                { type: 'separator' },
+                { label: 'Save', accelerator: 'CmdOrCtrl+S', click: () => { saveHist(); } },
+                { label: 'Save As…', accelerator: 'CmdOrCtrl+Shift+S', click: () => { saveHist(true); } },
+                { type: 'separator' },
+                { label: 'Save as Markdown (.md)', accelerator: 'CmdOrCtrl+E', click: () => { exportMd(); } },
+              ] },
+              { role: 'editMenu' },
+              { label: 'View', submenu: [
+                { label: 'History Bar', click: () => { setHistVisible(!histVisible); } },
+                { label: 'Clean / Base Diff', click: () => { setDiff(!diffOn); } },
+              ] },
+              { role: 'windowMenu' },
+            ]);
+            menuMode = true;
+            updateFileUi();
+          }
+        } catch (e) { console.warn('Menu aplikácie:', e); }
+        return;
+      }
+      const btn = $('btnInstall');
+      const offer = (state) => {
+        if (state === 'opened' || state === 'cancelled') return;
+        const open = state === 'installed' && desktop.install.open;
+        if (open || state === 'available') {
+          btn.hidden = false;
+          btn.textContent = open ? 'Open app' : 'Install as app';
+          btn.onclick = () => desktop.install[open ? 'open' : 'request']().then(offer, (e) => toastStatus('Install failed: ' + (e && e.message || e)));
+        } else {
+          btn.hidden = true;
+        }
+      };
+      try { offer(await desktop.install.state()); } catch (e) { /* nedostupné */ }
+    })();
+  }
 
   // ---------- štart ----------
   if (!loadLocal()) doc = H.create('', 'document');

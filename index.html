@@ -3,18 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Markdown editor with history</title>
-<link rel="stylesheet" href="style.css?v=7.2">
+<title>MDhist</title>
+<link rel="stylesheet" href="style.css?v=7.9">
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access"]}</script>
 </head>
 <body>
 <header class="toolbar">
-  <div class="brand" title="Markdown editor with history, version 7">MD<span>hist</span> <small>v7</small></div>
-  <input id="docName" class="doc-name" type="text" spellcheck="false" aria-label="Document name">
-  <div class="group">
+  <label class="group doc-group"><span class="mode-label">File:</span>
+    <input id="docName" class="doc-name" type="text" spellcheck="false" aria-label="Document name">
+  </label>
+  <div class="group" id="fileGroup">
     <button id="btnNew" type="button" title="New empty document">New</button>
     <button id="btnOpen" type="button" title="Open .md or .mdhist (Ctrl/⌘+O)">Open…</button>
     <button id="btnExportMd" type="button" title="Download the current text as .md">Save .md</button>
     <button id="btnSaveHist" type="button" title="Download the text with its full history as .mdhist (Ctrl/⌘+S)">Save .mdhist</button>
+    <button id="btnSaveAs" type="button" hidden title="Save the history to a new .mdhist file (Ctrl/⌘+Shift+S)">Save as…</button>
   </div>
   <div class="group">
     <span class="mode-label">Mode:</span>
@@ -34,6 +37,7 @@
   </div>
   <div class="group">
     <button id="btnHist" type="button" class="toggle" aria-pressed="true" title="Show / hide the history bar (Ctrl/⌘+Shift+H)">History bar</button>
+    <button id="btnInstall" type="button" class="primary" hidden title="Install this editor as a desktop app">Install as app</button>
   </div>
   <input id="fileInput" type="file" accept=".md,.markdown,.mdhist,.txt,.json" hidden>
 </header>
@@ -69,15 +73,26 @@
   <span id="stText"></span>
   <span id="stHist"></span>
   <span id="stSave"></span>
+  <span id="stVer" class="ver"></span>
 </footer>
 
 <div id="dropHint" class="drop-hint" hidden>Drop a .md or .mdhist file</div>
 
-<script src="js/diff.js?v=7.2"></script>
-<script src="js/highlight.js?v=7.2"></script>
-<script src="js/history.js?v=7.2"></script>
-<script src="js/track.js?v=7.2"></script>
-<script src="js/editor.js?v=7.2"></script>
-<script src="js/app.js?v=7.2"></script>
+<div id="dlg" class="dlg" hidden>
+  <div class="dlg-box" role="alertdialog" aria-modal="true" aria-labelledby="dlgMsg">
+    <p id="dlgMsg"></p>
+    <div class="dlg-btns">
+      <button id="dlgNo" type="button">Cancel</button>
+      <button id="dlgYes" type="button" class="primary">Continue</button>
+    </div>
+  </div>
+</div>
+
+<script src="js/diff.js?v=7.9"></script>
+<script src="js/highlight.js?v=7.9"></script>
+<script src="js/history.js?v=7.9"></script>
+<script src="js/track.js?v=7.9"></script>
+<script src="js/editor.js?v=7.9"></script>
+<script src="js/app.js?v=7.9"></script>
 </body>
 </html>

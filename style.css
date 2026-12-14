@@ -93,10 +93,11 @@ button.small { padding: 3px 8px; font-size: 12.5px; }
 .more { display: block; width: 100%; margin-top: 6px; }
 .status .caret { font-family: var(--mono); color: var(--fg); }
 .doc-name {
-  font: 600 14px var(--sans); color: var(--fg); background: transparent;
-  border: 1px solid transparent; border-radius: 6px; padding: 4px 6px; width: 200px;
+  font: 600 14px var(--sans); color: var(--fg); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; width: 220px;
 }
-.doc-name:hover, .doc-name:focus { border-color: var(--line); background: var(--bg); outline: none; }
+.doc-name:hover { border-color: var(--muted); }
+.doc-name:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-bg); outline: none; }
 .group { display: flex; align-items: center; gap: 6px; }
 .cp-info { color: var(--muted); font-size: 12.5px; }
 
@@ -238,3 +239,13 @@ button.small { padding: 3px 8px; font-size: 12.5px; }
 .hist-count { text-transform: none; letter-spacing: 0; font-weight: 400; font-size: 12.5px; color: var(--muted); }
 .hist-buttons { padding: 2px 12px 10px; border-bottom: 1px solid var(--line); display: flex; gap: 4px; flex-wrap: wrap; }
 .ed.readonly:focus { outline: none; }
+
+/* v7.3: vlastný dialóg (v artefakte sú confirm/alert zablokované) */
+.dlg { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 16px; background: rgba(0,0,0,.35); }
+.dlg[hidden] { display: none; }
+.dlg-box { max-width: 440px; width: 100%; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; box-shadow: 0 10px 30px rgba(0,0,0,.25); }
+.dlg-box p { margin: 0 0 14px; white-space: pre-line; line-height: 1.45; }
+.dlg-btns { display: flex; justify-content: flex-end; gap: 8px; }
+.dlg-btns button[hidden] { display: none; }
+.group[hidden] { display: none; }
+.status .ver { color: var(--muted); white-space: nowrap; padding-left: 12px; border-left: 1px solid var(--line); }
