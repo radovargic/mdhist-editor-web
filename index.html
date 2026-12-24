@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MDhist</title>
+<meta name="theme-color" content="#305da9">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
 <link rel="stylesheet" href="style.css?v=8.1">
 <script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access"]}</script>
 </head>
@@ -95,5 +99,11 @@
 <script src="js/track.js?v=8.1"></script>
 <script src="js/editor.js?v=8.1"></script>
 <script src="js/app.js?v=8.1"></script>
+<script>
+// Install and offline mode (PWA); not used when opened from disk
+if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
+  window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+}
+</script>
 </body>
 </html>

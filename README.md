@@ -38,3 +38,8 @@ macos/build.sh
 ```
 
 To make MDhist the default app for Markdown (or Quarto): Finder → select a `.md` (or `.qmd`) file → ⌘I → *Open with: MDhist* → *Change All…*.
+
+## Install and offline use
+
+The web version is a PWA. In Chrome on Android, open the menu ⋮ → **Add to Home screen** → **Install**. After the first visit it also works without a connection.
+Files available offline are listed in `sw.js`; add any new app file there.
