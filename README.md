@@ -31,6 +31,8 @@ The same editor in a native window (Swift + WKWebView), working with files direc
 - Changes of the `.md` made by other programs while MDhist is open are detected when the window is activated again.
 - Closing or quitting with unsaved changes asks Save / Don't Save / Cancel. CRLF line endings are kept.
 
+A ready-made DMG (macOS 12 or newer, Apple Silicon and Intel) is in [Releases](../../releases/latest); `macos/build_dmg.sh` builds it.
+
 Build and install to `~/Applications/MDhist.app` (needs the Xcode command line tools):
 
 ```bash

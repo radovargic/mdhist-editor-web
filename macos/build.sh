@@ -20,9 +20,12 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/web"
 echo "MDhist $VERSION (build $BUILD_NO)"
 
 echo "• Swift…"
-swiftc -O -swift-version 5 -target "$(uname -m)-apple-macos12.0" \
-  -framework Cocoa -framework WebKit -framework UniformTypeIdentifiers \
-  "$HERE/MDhist/main.swift" -o "$APP/Contents/MacOS/MDhist"
+for arch in arm64 x86_64; do   # Apple Silicon aj Intel
+  swiftc -O -swift-version 5 -target "$arch-apple-macos12.0" \
+    -framework Cocoa -framework WebKit -framework UniformTypeIdentifiers \
+    "$HERE/MDhist/main.swift" -o "$WORK/MDhist-$arch"
+done
+lipo -create "$WORK/MDhist-arm64" "$WORK/MDhist-x86_64" -output "$APP/Contents/MacOS/MDhist"
 
 echo "• Info.plist…"
 sed -e "s/__VERSION__/$VERSION/" -e "s/__BUILD__/$BUILD_NO/" "$HERE/MDhist/Info.plist" > "$APP/Contents/Info.plist"
@@ -52,5 +55,5 @@ if pgrep -f "$DEST_DIR/MDhist.app/Contents/MacOS/MDhist" >/dev/null; then
 fi
 rm -rf "$DEST_DIR/MDhist.app"
 ditto "$APP" "$DEST_DIR/MDhist.app"
-/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$DEST_DIR/MDhist.app"
+[ -n "${NO_REGISTER:-}" ] || /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$DEST_DIR/MDhist.app"
 echo "Hotovo: $DEST_DIR/MDhist.app"

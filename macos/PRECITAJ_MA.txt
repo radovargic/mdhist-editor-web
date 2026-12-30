@@ -1,0 +1,17 @@
+@NAME@ – inštalácia na macOS (12 a novší, Apple Silicon aj Intel)
+(English instructions: README.txt)
+
+1. Pretiahnite „@NAME@“ do priečinka „Applications“ (Aplikácie).
+2. Otvorte ju z Aplikácií, Launchpadu alebo cez Spotlight.
+
+Pri prvom spustení macOS upozorní, že aplikáciu nevie overiť
+(nie je podpísaná plateným certifikátom Apple Developer). Stačí to urobiť raz:
+
+  a. Kliknite na „Hotovo“ (nie „Presunúť do koša“).
+  b. Otvorte Systémové nastavenia → Súkromie a bezpečnosť.
+  c. Dole pri správe, že „@NAME@“ bola zablokovaná, kliknite na „Napriek tomu otvoriť“ a potvrďte.
+
+Aplikácia funguje bez internetu a nič nikam neodosiela.
+Odinštalovanie: presuňte „@NAME@“ z Aplikácií do koša.
+
+Zdrojový kód a nové verzie: @HOME@
