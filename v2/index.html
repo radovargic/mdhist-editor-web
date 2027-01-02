@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Markdown editor s históriou</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="toolbar">
+  <div class="brand" title="Markdown editor s históriou, verzia 2">MD<span>hist</span> <small>v2</small></div>
+  <input id="docName" class="doc-name" type="text" spellcheck="false" aria-label="Názov dokumentu">
+  <div class="group">
+    <button id="btnNew" type="button" title="Nový prázdny dokument">Nový</button>
+    <button id="btnOpen" type="button" title="Otvoriť .md alebo .mdhist (Ctrl/⌘+O)">Otvoriť…</button>
+    <button id="btnExportMd" type="button" title="Stiahnuť aktuálny text ako .md">Export .md</button>
+    <button id="btnSaveHist" type="button" class="primary" title="Stiahnuť text aj celú históriu ako .mdhist (Ctrl/⌘+S)">Uložiť .mdhist</button>
+  </div>
+  <div class="group">
+    <button id="btnDiff" type="button" class="toggle" aria-pressed="false" title="Počas písania zobrazovať zmeny voči zvolenému checkpointu">Zmeny voči checkpointu</button>
+    <span id="diffStats" class="diff-stats"></span>
+  </div>
+  <input id="fileInput" type="file" accept=".md,.markdown,.mdhist,.txt,.json" hidden>
+</header>
+
+<main class="layout">
+  <section class="editor-col">
+    <div id="banner" class="banner" hidden></div>
+    <div class="editor-wrap">
+      <div id="ed" class="ed" aria-label="Text dokumentu"></div>
+    </div>
+  </section>
+
+  <aside class="history">
+    <div class="history-head">
+      <h2>História</h2>
+      <button id="btnLabel" type="button" class="small" title="Pomenovať aktuálny stav ako checkpoint">★ Pomenovať</button>
+    </div>
+    <div class="cp-box">
+      <span class="cp-title">Checkpoint</span>
+      <span id="cpInfo" class="cp-info"></span>
+    </div>
+    <div class="timeline">
+      <input id="slider" type="range" min="0" max="0" value="0" step="1" aria-label="Čas v histórii">
+      <div class="timeline-row">
+        <button id="btnStart" type="button" class="small" title="Úplný začiatok">⏮</button>
+        <button id="btnPrev" type="button" class="small" title="Predchádzajúca revízia">◀</button>
+        <button id="btnPlay" type="button" class="small" title="Prehrať vývoj textu">▶</button>
+        <button id="btnNext" type="button" class="small" title="Nasledujúca revízia">▶|</button>
+        <button id="btnNow" type="button" class="small" title="Späť do súčasnosti">⏭</button>
+        <span id="sliderLabel" class="slider-label"></span>
+      </div>
+      <div class="timeline-row">
+        <button id="btnSetCp" type="button" class="small" title="Použiť stav na časovej osi ako checkpoint">Nastaviť ako checkpoint</button>
+        <button id="btnRestore" type="button" class="small" title="Vrátiť text do tohto stavu (história sa zachová)">Obnoviť tento stav</button>
+      </div>
+    </div>
+    <ol id="histList" class="hist-list"></ol>
+  </aside>
+</main>
+
+<footer class="status">
+  <span id="stCaret" class="caret"></span>
+  <span id="stText"></span>
+  <span id="stHist"></span>
+  <span id="stSave"></span>
+</footer>
+
+<div id="dropHint" class="drop-hint" hidden>Pustite súbor .md alebo .mdhist</div>
+
+<script src="js/diff.js"></script>
+<script src="js/highlight.js"></script>
+<script src="js/history.js"></script>
+<script src="js/editor.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

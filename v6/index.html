@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Markdown editor s históriou</title>
+<link rel="stylesheet" href="style.css?v=6.0">
+</head>
+<body>
+<header class="toolbar">
+  <div class="brand" title="Markdown editor s históriou, verzia 6">MD<span>hist</span> <small>v6</small></div>
+  <input id="docName" class="doc-name" type="text" spellcheck="false" aria-label="Názov dokumentu">
+  <div class="group">
+    <button id="btnNew" type="button" title="Nový prázdny dokument">Nový</button>
+    <button id="btnOpen" type="button" title="Otvoriť .md alebo .mdhist (Ctrl/⌘+O)">Otvoriť…</button>
+    <button id="btnExportMd" type="button" title="Stiahnuť aktuálny text ako .md">Export .md</button>
+    <button id="btnSaveHist" type="button" class="primary" title="Stiahnuť text aj celú históriu ako .mdhist (Ctrl/⌘+S)">Uložiť .mdhist</button>
+  </div>
+  <div class="group">
+    <span class="mode-label">Zobrazenie</span>
+    <div class="seg" id="segDiff" role="radiogroup" aria-label="Režim zobrazenia" title="Prepnúť zobrazenie (Ctrl/⌘+Shift+M)">
+      <button type="button" role="radio" data-mode="final" aria-checked="true" title="Clean: aktuálny text bez vyznačenia zmien">Clean</button>
+      <button type="button" role="radio" data-mode="suggestion" aria-checked="false" title="Base diff: pridané farebne, zmazané preškrtnuté, voči zvolenej base verzii">Base diff</button>
+    </div>
+    <span id="vsInfo" class="vs" hidden></span>
+    <span id="diffStats" class="diff-stats"></span>
+  </div>
+  <div class="group">
+    <span class="mode-label">Mód:</span>
+    <div class="seg" id="segRw" role="radiogroup" aria-label="Mód editora" title="View: len čítanie a kopírovanie · R/W: úpravy (aj dvojklik do textu)">
+      <button type="button" role="radio" data-rw="view" aria-checked="false" title="View: bez kurzora, text sa dá označiť a kopírovať">View</button>
+      <button type="button" role="radio" data-rw="rw" aria-checked="true" title="R/W: úpravy textu">R/W</button>
+    </div>
+  </div>
+  <input id="fileInput" type="file" accept=".md,.markdown,.mdhist,.txt,.json" hidden>
+</header>
+
+<main class="layout">
+  <section class="editor-col pane-active">
+    <div id="banner" class="banner" hidden></div>
+    <div class="editor-wrap">
+      <div id="ed" class="ed" aria-label="Text dokumentu"></div>
+    </div>
+  </section>
+
+  <aside class="history">
+    <div class="history-head">
+      <h2>História <span id="histCount" class="hist-count"></span></h2>
+    </div>
+    <div class="cp-box">
+      <span class="cp-title">Base</span>
+      <span id="cpInfo" class="cp-info"></span>
+    </div>
+    <div class="hist-buttons">
+      <button id="btnSetCp" type="button" class="small" title="Použiť označenú verziu ako base (Medzerník alebo dvojklik)">Nastaviť ako base</button>
+      <button id="btnRestore" type="button" class="small" title="Vrátiť text do označenej verzie (história sa zachová)">Obnoviť tento stav</button>
+      <button id="btnLabel" type="button" class="small" title="Pomenovať / okomentovať označenú verziu (Enter)">★ Pomenovať</button>
+    </div>
+    <ol id="histList" class="hist-list" tabindex="0" aria-label="Prehliadač histórie"></ol>
+    <div class="hist-help">Esc editor ⇄ história · klik/↑↓ zobraziť · Enter pomenovať · Medzerník/dvojklik base</div>
+  </aside>
+</main>
+
+<footer class="status">
+  <span id="stCaret" class="caret"></span>
+  <span id="stText"></span>
+  <span id="stHist"></span>
+  <span id="stSave"></span>
+</footer>
+
+<div id="dropHint" class="drop-hint" hidden>Pustite súbor .md alebo .mdhist</div>
+
+<script src="js/diff.js?v=6.0"></script>
+<script src="js/highlight.js?v=6.0"></script>
+<script src="js/history.js?v=6.0"></script>
+<script src="js/track.js?v=6.0"></script>
+<script src="js/editor.js?v=6.0"></script>
+<script src="js/app.js?v=6.0"></script>
+</body>
+</html>

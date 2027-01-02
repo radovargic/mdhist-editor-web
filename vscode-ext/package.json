@@ -1,0 +1,41 @@
+{
+  "name": "mdhist-editor",
+  "displayName": "MDhist – Markdown editor with history",
+  "description": "Markdown editor that records the full editing history next to the file (.mdhist) and shows changes against a chosen base revision while you type.",
+  "version": "0.1.0",
+  "publisher": "radovargic",
+  "engines": { "vscode": "^1.85.0" },
+  "categories": ["Other"],
+  "keywords": ["markdown", "history", "diff", "track changes"],
+  "main": "./extension.js",
+  "contributes": {
+    "customEditors": [
+      {
+        "viewType": "mdhist.editor",
+        "displayName": "MDhist (Markdown with history)",
+        "selector": [
+          { "filenamePattern": "*.md" },
+          { "filenamePattern": "*.markdown" }
+        ],
+        "priority": "option"
+      }
+    ],
+    "commands": [
+      { "command": "mdhist.open", "title": "Open with MDhist", "category": "MDhist", "icon": "$(history)" },
+      { "command": "mdhist.openAsText", "title": "Reopen as Text Editor", "category": "MDhist", "icon": "$(go-to-file)" }
+    ],
+    "menus": {
+      "explorer/context": [
+        { "command": "mdhist.open", "when": "resourceExtname == .md || resourceExtname == .markdown", "group": "navigation@20" }
+      ],
+      "editor/title": [
+        { "command": "mdhist.open", "when": "resourceLangId == markdown && activeCustomEditorId != mdhist.editor", "group": "navigation" },
+        { "command": "mdhist.openAsText", "when": "activeCustomEditorId == mdhist.editor", "group": "navigation" }
+      ],
+      "commandPalette": [
+        { "command": "mdhist.open", "when": "resourceLangId == markdown" },
+        { "command": "mdhist.openAsText", "when": "activeCustomEditorId == mdhist.editor" }
+      ]
+    }
+  }
+}
